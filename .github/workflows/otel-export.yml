@@ -1,0 +1,22 @@
+name: OTel Export
+
+on:
+  workflow_run:
+    workflows: ["ci", "Claude", "Release", "CI Handback"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  export:
+    if: github.event.workflow_run.event != 'pull_request_target' && github.event.workflow_run.head_repository.full_name == github.repository
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+    uses: spudossity/actions/.github/workflows/otel-export.yml@5badec45039c65ac704b9abe0c07c33f9528481d # v0.8.0
+    with:
+      run-id: ${{ github.event.workflow_run.id }}
+    secrets:
+      OTLP_ENDPOINT: ${{ secrets.OTLP_ENDPOINT }}
+      OTLP_HEADERS: ${{ secrets.OTLP_HEADERS }}
