@@ -135,12 +135,14 @@ button, a, input, label { touch-action: manipulation; }
 /* ---- play ---- */
 .app {
   --bar: 44px;
+  --ub: var(--update-banner-h, 0px);
   --bs: min(
     calc(100vw - var(--inset-l) - var(--inset-r)),
-    calc(100dvh - var(--inset-t) - var(--inset-b) - 44px - 44px - 44px - 136px - 16px)
+    calc(100dvh - var(--ub) - var(--inset-t) - var(--inset-b) - 44px - 44px - 44px - 136px - 16px)
   );
   position: relative;
-  height: 100dvh;
+  margin-top: var(--ub);
+  height: calc(100dvh - var(--ub));
   padding: var(--inset-t) var(--inset-r) var(--inset-b) var(--inset-l);
   display: flex;
   flex-direction: column;

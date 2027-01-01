@@ -47,6 +47,10 @@ function showPrompt(reg: ServiceWorkerRegistration): void {
     else reload(); // another window already activated the new worker
   });
   document.body.append(btn);
+  // Reserve the banner's space so pages that lay out to the full viewport (the Sudoku game) shrink
+  // below it instead of sitting under it. Pages that don't use the variable are unaffected.
+  const reserve = `calc(max(0.5rem, env(safe-area-inset-top)) + ${btn.offsetHeight}px + 0.25rem)`;
+  document.documentElement.style.setProperty("--update-banner-h", reserve);
 }
 
 function reload(): void {
