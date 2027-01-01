@@ -1,7 +1,9 @@
-// Logical solver shared by grade() and hints. Implements Beginner through Medium:
-// naked single, hidden single, naked pair, hidden pair, pointing, claiming.
-// Harder techniques (triples, X-Wing, Swordfish, XY-Wing) are a later row; puzzles that need
-// them grade as "unsolved".
+// Logical solver shared by grade() and hints. Implements the full ladder:
+// Beginner/Easy: naked single, hidden single.
+// Medium: naked pair, hidden pair, pointing, claiming.
+// Hard: naked triple, hidden triple, X-Wing.
+// Expert: Swordfish, XY-Wing.
+// Puzzles that need anything beyond these grade as "unsolved".
 import { countSolutions } from "./search";
 import type {
   Cells,
@@ -31,6 +33,11 @@ export const TECHNIQUE_ORDER: readonly Technique[] = [
   "hidden-pair",
   "pointing",
   "claiming",
+  "naked-triple",
+  "hidden-triple",
+  "x-wing",
+  "swordfish",
+  "xy-wing",
 ];
 
 const ci = (n: number) => n as CellIndex;
@@ -238,6 +245,123 @@ function intersections(c: Ctx, technique: "pointing" | "claiming"): Step | null 
   return null;
 }
 
+function nakedTriple(c: Ctx): Step | null {
+  for (const unit of UNITS) {
+    const open = unit.filter((i) => isOpen(c, i) && popcount(c.cand[i]!) <= 3);
+    for (let a = 0; a < open.length; a++) {
+      for (let b = a + 1; b < open.length; b++) {
+        for (let d = b + 1; d < open.length; d++) {
+          const trio = [open[a]!, open[b]!, open[d]!];
+          const mask = trio.reduce((m, i) => m | c.cand[i]!, 0);
+          if (popcount(mask) !== 3) continue;
+          const removals = new Map<number, number>();
+          for (const o of unit) {
+            if (!isOpen(c, o) || trio.includes(o)) continue;
+            const hit = c.cand[o]! & mask;
+            if (hit) removals.set(o, hit);
+          }
+          const step = eliminateStep("naked-triple", trio, removals);
+          if (step) return step;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function hiddenTriple(c: Ctx): Step | null {
+  for (const unit of UNITS) {
+    const where: number[][] = [];
+    for (let d = 1; d <= 9; d++) where.push(unit.filter((i) => isOpen(c, i) && c.cand[i]! & bitOf(d)));
+    for (let d1 = 1; d1 <= 9; d1++) {
+      if (where[d1 - 1]!.length < 2) continue;
+      for (let d2 = d1 + 1; d2 <= 9; d2++) {
+        if (where[d2 - 1]!.length < 2) continue;
+        for (let d3 = d2 + 1; d3 <= 9; d3++) {
+          if (where[d3 - 1]!.length < 2) continue;
+          const cells = [...new Set([...where[d1 - 1]!, ...where[d2 - 1]!, ...where[d3 - 1]!])].sort((x, y) => x - y);
+          if (cells.length !== 3) continue;
+          const keep = bitOf(d1) | bitOf(d2) | bitOf(d3);
+          const removals = new Map<number, number>();
+          for (const cell of cells) {
+            const extra = c.cand[cell]! & ~keep;
+            if (extra) removals.set(cell, extra);
+          }
+          const step = eliminateStep("hidden-triple", cells, removals);
+          if (step) return step;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Fish of the given size (2 = X-Wing, 3 = Swordfish), over rows then columns. */
+function fish(c: Ctx, size: 2 | 3, technique: "x-wing" | "swordfish"): Step | null {
+  for (const byRow of [true, false]) {
+    const bases = byRow ? ROWS : COLS;
+    const covers = byRow ? COLS : ROWS;
+    const crossOf = byRow ? colOf : rowOf;
+    const baseOf = byRow ? rowOf : colOf;
+    for (let d = 1; d <= 9; d++) {
+      const lines: { base: number; cross: number[]; cells: number[] }[] = [];
+      for (let b = 0; b < 9; b++) {
+        const cells = bases[b]!.filter((i) => isOpen(c, i) && c.cand[i]! & bitOf(d));
+        if (cells.length >= 2 && cells.length <= size) lines.push({ base: b, cross: cells.map(crossOf), cells });
+      }
+      const pick = (start: number, chosen: typeof lines): Step | null => {
+        if (chosen.length === size) {
+          const cross = [...new Set(chosen.flatMap((l) => l.cross))].sort((x, y) => x - y);
+          if (cross.length !== size) return null;
+          const baseSet = new Set(chosen.map((l) => l.base));
+          const removals = new Map<number, number>();
+          for (const x of cross) {
+            for (const o of covers[x]!) {
+              if (baseSet.has(baseOf(o)) || !isOpen(c, o)) continue;
+              if (c.cand[o]! & bitOf(d)) removals.set(o, bitOf(d));
+            }
+          }
+          return eliminateStep(technique, chosen.flatMap((l) => l.cells), removals);
+        }
+        for (let i = start; i < lines.length; i++) {
+          const step = pick(i + 1, [...chosen, lines[i]!]);
+          if (step) return step;
+        }
+        return null;
+      };
+      const step = pick(0, []);
+      if (step) return step;
+    }
+  }
+  return null;
+}
+
+/** Pivot {x,y} with wings {x,z} and {y,z} that both see the pivot: z leaves cells seeing both wings. */
+function xyWing(c: Ctx): Step | null {
+  for (let p = 0; p < 81; p++) {
+    if (!isOpen(c, p) || popcount(c.cand[p]!) !== 2) continue;
+    const wings = PEERS[p]!.filter((i) => isOpen(c, i) && popcount(c.cand[i]!) === 2);
+    for (let a = 0; a < wings.length; a++) {
+      for (let b = a + 1; b < wings.length; b++) {
+        const w1 = wings[a]!;
+        const w2 = wings[b]!;
+        const m1 = c.cand[w1]!;
+        const m2 = c.cand[w2]!;
+        if ((m1 ^ m2) !== c.cand[p] || popcount(m1 & m2) !== 1) continue;
+        const z = m1 & m2;
+        const removals = new Map<number, number>();
+        for (const o of PEERS[w1]!) {
+          if (o === p || o === w2 || !isOpen(c, o) || !PEERS[w2]!.includes(o)) continue;
+          if (c.cand[o]! & z) removals.set(o, z);
+        }
+        const step = eliminateStep("xy-wing", [p, w1, w2], removals);
+        if (step) return step;
+      }
+    }
+  }
+  return null;
+}
+
 const FINDERS: readonly ((c: Ctx) => Step | null)[] = [
   nakedSingle,
   hiddenSingle,
@@ -245,6 +369,11 @@ const FINDERS: readonly ((c: Ctx) => Step | null)[] = [
   hiddenPair,
   (c) => intersections(c, "pointing"),
   (c) => intersections(c, "claiming"),
+  nakedTriple,
+  hiddenTriple,
+  (c) => fish(c, 2, "x-wing"),
+  (c) => fish(c, 3, "swordfish"),
+  xyWing,
 ];
 
 /** The first applicable step in ladder order, or null. Always restarts from the easiest technique. */
@@ -278,8 +407,18 @@ export function explain(step: Step): string {
       return `Pointing: within a box, a digit is confined to ${cells}, which share a line, so it is removed from the rest of that line.`;
     case "claiming":
       return `Claiming: within a line, a digit is confined to ${cells}, which share a box, so it is removed from the rest of that box.`;
-    default:
-      return `${step.technique} at ${cells}.`;
+    case "naked-triple":
+      return `Naked triple at ${cells}: these three cells together hold only three candidates, so no other cell in their unit can use them.`;
+    case "hidden-triple":
+      return `Hidden triple at ${cells}: three digits fit only in these three cells, so all other candidates can be removed from them.`;
+    case "x-wing":
+      return `X-Wing at ${cells}: a digit is confined to the same two columns (or rows) in two rows (or columns), so it is removed from the rest of those columns (or rows).`;
+    case "swordfish":
+      return `Swordfish at ${cells}: a digit is confined to the same three columns (or rows) across three rows (or columns), so it is removed from the rest of those columns (or rows).`;
+    case "xy-wing": {
+      const z = step.eliminations[0].digits[0];
+      return `XY-Wing at ${cells}: the pivot and its two wings force ${z} into one of the wings, so ${z} is removed from cells that see both wings.`;
+    }
   }
 }
 
@@ -308,7 +447,11 @@ export function grade(puzzle: Pick<Puzzle, "givens">): Grade {
   const used = TECHNIQUE_ORDER.filter((t) => steps.some((s) => s.technique === t));
   const hardest = used.reduce((m, t) => Math.max(m, TECHNIQUE_ORDER.indexOf(t)), -1);
   let level: Level;
-  if (hardest >= TECHNIQUE_ORDER.indexOf("naked-pair")) {
+  if (hardest >= TECHNIQUE_ORDER.indexOf("swordfish")) {
+    level = "expert";
+  } else if (hardest >= TECHNIQUE_ORDER.indexOf("naked-triple")) {
+    level = "hard";
+  } else if (hardest >= TECHNIQUE_ORDER.indexOf("naked-pair")) {
     level = "medium";
   } else {
     const givens = grid.filter((d) => d !== null).length;
