@@ -79,7 +79,7 @@ export function mount(root: HTMLElement): void {
     cleanup?.();
     cleanup = null;
     root.replaceChildren();
-    const m = /^#\/play\/(.+)$/.exec(location.hash);
+    const m = /^#\/play\/(.*)$/.exec(location.hash);
     if (m) {
       let raw = m[1]!;
       try {
