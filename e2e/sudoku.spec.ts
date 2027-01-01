@@ -210,28 +210,47 @@ test("empty #/play/ shows the unknown-ID message", async ({ page }) => {
   await expect(page).toHaveURL(/#\/$/);
 });
 
+async function expectBannerClearAndBoardInViewport(page: Page) {
+  await openGame(page);
+  // Wait for the worker to control the page, then fire a second controllerchange (the first is the
+  // install claim, which pwa.js ignores): pwa.js shows the real banner without reloading.
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
+  const banner = page.locator("#update-prompt");
+  await expect(banner).toBeVisible();
+  const b = (await banner.boundingBox())!;
+  const vp = page.viewportSize()!;
+  for (const sel of [".pad", "#board"]) {
+    const r = (await page.locator(sel).boundingBox())!;
+    const overlap = b.x < r.x + r.width && r.x < b.x + b.width && b.y < r.y + r.height && r.y < b.y + b.height;
+    expect(overlap, `banner overlaps ${sel}`).toBe(false);
+    expect(r.x, `${sel} left edge`).toBeGreaterThanOrEqual(0);
+    expect(r.y, `${sel} top edge`).toBeGreaterThanOrEqual(0);
+    expect(r.x + r.width, `${sel} right edge`).toBeLessThanOrEqual(vp.width);
+    expect(r.y + r.height, `${sel} bottom edge`).toBeLessThanOrEqual(vp.height);
+  }
+  await expect(page.locator("#game-id")).toHaveText("Game B-0001"); // still mid-game, no reload
+}
+
 test.describe("update banner on iPhone 14", () => {
   const { defaultBrowserType: _ignored, ...iphone } = devices["iPhone 14"];
   test.use(iphone);
 
   test("banner does not intersect the number pad or the board", async ({ page }) => {
-    await openGame(page);
-    // Wait for the worker to control the page, then fire a second controllerchange (the first is the
-    // install claim, which pwa.js ignores): pwa.js shows the real banner without reloading.
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
-    const banner = page.locator("#update-prompt");
-    await expect(banner).toBeVisible();
-    const b = (await banner.boundingBox())!;
-    for (const sel of [".pad", "#board"]) {
-      const r = (await page.locator(sel).boundingBox())!;
-      const overlap = b.x < r.x + r.width && r.x < b.x + b.width && b.y < r.y + r.height && r.y < b.y + b.height;
-      expect(overlap, `banner overlaps ${sel}`).toBe(false);
-    }
-    await expect(page.locator("#game-id")).toHaveText("Game B-0001"); // still mid-game, no reload
+    await expectBannerClearAndBoardInViewport(page);
   });
 });
+
+for (const [width, height] of [[1280, 800], [1280, 720]]) {
+  test.describe(`update banner on desktop ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    test("banner clears the pad and board, and both fit the viewport", async ({ page }) => {
+      await expectBannerClearAndBoardInViewport(page);
+    });
+  });
+}
 
 test("same id gives identical givens across visits", async ({ page }) => {
   const read = async () => page.locator(".cell.given .val").allTextContents();
