@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/spudossity/games/compare/v0.1.0...v0.2.0) (2027-01-01)
+
+
+### Features
+
+* **sudoku:** puzzle bank generator and committed 5,000-puzzle bank ([#22](https://github.com/spudossity/games/issues/22)) ([1563062](https://github.com/spudossity/games/commit/156306283b516587baa54b7cedacf8823a04bc7a))
+* **sudoku:** Sudoku UI, learner features, storage and play-by-id ([#24](https://github.com/spudossity/games/issues/24)) ([a8ad7fc](https://github.com/spudossity/games/commit/a8ad7fc1ba21419fb2b327bf64f5fa7c033fae23))
+
 ## 0.1.0 (2027-01-01)
 
 
