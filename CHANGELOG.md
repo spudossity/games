@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/spudossity/games/compare/v0.2.1...v0.2.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **sudoku:** board overflows viewport when update banner shows on desktop ([#29](https://github.com/spudossity/games/issues/29)) ([5466fd7](https://github.com/spudossity/games/commit/5466fd7f0df3c3739411fa2b2df3c079b4bd58c4))
+
 ## [0.2.1](https://github.com/spudossity/games/compare/v0.2.0...v0.2.1) (2027-01-01)
 
 
