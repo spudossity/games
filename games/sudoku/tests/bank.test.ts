@@ -3,7 +3,7 @@ import bankJson from "../src/puzzles.json";
 import snapshotJson from "../puzzles/bank.snapshot.json";
 import { countSolutions } from "../src/search";
 import { grade } from "../src/logic";
-import { gridFromGivens, parseGivenString, parseLevel, parsePuzzleId } from "../src/types";
+import { gridFromGivens, parseGivenString, parseLevel, parsePuzzleIdFormat } from "../src/types";
 import type { Level } from "../src/types";
 
 interface Rec {
@@ -95,7 +95,7 @@ describe("puzzle bank", () => {
     expect(bank).toHaveLength(5000);
     for (const p of bank) {
       expect(Object.keys(p).sort()).toEqual(["givens", "id", "level", "techniques"]);
-      expect(parsePuzzleId(p.id)).not.toBeNull();
+      expect(parsePuzzleIdFormat(p.id)).not.toBeNull();
       expect(parseLevel(p.level)).not.toBeNull();
       expect(parseGivenString(p.givens)).not.toBeNull();
     }

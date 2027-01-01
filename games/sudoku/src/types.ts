@@ -95,8 +95,9 @@ export function parseGivenString(s: unknown): GivenString | null {
   return typeof s === "string" && /^[0-9]{81}$/.test(s) ? (s as GivenString) : null;
 }
 
-export function parsePuzzleId(s: unknown): PuzzleId | null {
-  return typeof s === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(s) ? (s as PuzzleId) : null;
+/** Format only: one level letter, a hyphen, four digits. Bank membership is checked by bank.ts parsePuzzleId(). */
+export function parsePuzzleIdFormat(s: unknown): PuzzleId | null {
+  return typeof s === "string" && /^[BEMHX]-\d{4}$/.test(s) ? (s as PuzzleId) : null;
 }
 
 export function parseLevel(s: unknown): Level | null {
