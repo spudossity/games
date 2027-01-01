@@ -221,7 +221,7 @@ button, a, input, label { touch-action: manipulation; }
 @media (min-width: 900px), (orientation: landscape) and (max-height: 560px) {
   .app {
     --bs: min(
-      calc(100dvh - var(--inset-t) - var(--inset-b) - 44px - 4px),
+      calc(100dvh - var(--ub) - var(--inset-t) - var(--inset-b) - 44px - 4px),
       calc(100vw - var(--inset-l) - var(--inset-r) - 300px)
     );
     display: grid;
