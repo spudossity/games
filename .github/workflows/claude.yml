@@ -19,7 +19,7 @@ jobs:
       pull-requests: write
       issues: write
       id-token: write
-    uses: spudossity/actions/.github/workflows/claude.yml@77465b2c6ccd096ad72d3e694afaae11d7923a07  # spudossity/actions PR #68
+    uses: spudossity/actions/.github/workflows/claude.yml@5badec45039c65ac704b9abe0c07c33f9528481d  # v0.8.0
     with:
       extra_allowed_tools: 'Bash(npm ci),Bash(npm install:*),Bash(npm run:*),Bash(npx tsc:*),Bash(npx vitest:*),Bash(npx tsx:*),Bash(npx vite:*),Bash(npx playwright install chromium),Bash(npx playwright test:*)'
       npm_ignore_scripts: true
