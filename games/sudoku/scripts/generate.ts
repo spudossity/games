@@ -1,6 +1,6 @@
 // Seeded puzzle bank generator. Run once locally: `npx tsx games/sudoku/scripts/generate.ts`.
 // Output is committed; CI verifies the bank and never regenerates it.
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { countSolutions } from "../src/search";
 import { grade } from "../src/logic";
@@ -9,6 +9,7 @@ import { givensFromGrid } from "../src/types";
 
 export const SEED = 20270101;
 export const PER_LEVEL = 1000;
+export const LETTER: Record<Level, string> = { beginner: "B", easy: "E", medium: "M", hard: "H", expert: "X" };
 export const LEVELS: readonly Level[] = ["beginner", "easy", "medium", "hard", "expert"];
 // Target given counts used to steer each level (removal stops at the target or when uniqueness blocks it).
 const TARGETS: Record<Level, readonly number[]> = {
@@ -81,10 +82,17 @@ export function carve(solved: (Digit | null)[], target: number, rng: () => numbe
   return grid;
 }
 
-export function generateBank(seed = SEED, perLevel = PER_LEVEL, log = false): Puzzle[] {
+/**
+ * Append-only: every puzzle in `existing` is kept untouched (id, level, givens, techniques).
+ * New puzzles get the next unused index per letter; an id is never reassigned, removed or reused.
+ */
+export function generateBank(seed = SEED, perLevel = PER_LEVEL, log = false, existing: readonly Puzzle[] = []): Puzzle[] {
   const rng = makeRng(seed);
-  const buckets = new Map<Level, Puzzle[]>(LEVELS.map((l) => [l, []]));
-  const seen = new Set<string>();
+  const buckets = new Map<Level, Puzzle[]>(LEVELS.map((l) => [l, existing.filter((p) => p.level === l)]));
+  const next = new Map<Level, number>(
+    LEVELS.map((l) => [l, Math.max(0, ...buckets.get(l)!.map((p) => Number(p.id.slice(2))))]),
+  );
+  const seen = new Set<string>(existing.map((p) => p.givens));
   let attempts = 0;
   const needed = () => LEVELS.filter((l) => buckets.get(l)!.length < perLevel);
   for (let todo = needed(); todo.length > 0; todo = needed()) {
@@ -100,7 +108,9 @@ export function generateBank(seed = SEED, perLevel = PER_LEVEL, log = false): Pu
     const bucket = buckets.get(g.level)!;
     if (bucket.length >= perLevel) continue;
     seen.add(givens);
-    const id = `${g.level}-${String(bucket.length + 1).padStart(4, "0")}` as PuzzleId;
+    const n = next.get(g.level)! + 1;
+    next.set(g.level, n);
+    const id = `${LETTER[g.level]}-${String(n).padStart(4, "0")}` as PuzzleId;
     bucket.push({ id, level: g.level, givens: givens as GivenString, techniques: g.techniques });
     if (log && attempts % 500 === 0) {
       console.error(`attempts=${attempts} ` + LEVELS.map((l) => `${l}=${buckets.get(l)!.length}`).join(" "));
@@ -110,8 +120,19 @@ export function generateBank(seed = SEED, perLevel = PER_LEVEL, log = false): Pu
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const bank = generateBank(SEED, PER_LEVEL, true);
+  // Optional argv[2]: new per-level total (>= existing count). Without it an existing bank is left as is.
+  const perLevel = process.argv[2] ? Number(process.argv[2]) : PER_LEVEL;
   const out = fileURLToPath(new URL("../src/puzzles.json", import.meta.url));
+  const snapPath = fileURLToPath(new URL("../puzzles/bank.snapshot.json", import.meta.url));
+  const existing: Puzzle[] = existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : [];
+  const bank = generateBank(SEED, perLevel, true, existing);
   writeFileSync(out, JSON.stringify(bank) + "\n");
-  console.error(`wrote ${bank.length} puzzles to ${out}`);
+  // The snapshot only ever grows: keep every existing entry, add the new ones.
+  const snap: Record<string, { level: string; givens: string }> = existsSync(snapPath)
+    ? JSON.parse(readFileSync(snapPath, "utf8"))
+    : {};
+  for (const p of bank) snap[p.id] ??= { level: p.level, givens: p.givens };
+  const lines = Object.entries(snap).map(([id, v]) => `  ${JSON.stringify(id)}: ${JSON.stringify(v)}`);
+  writeFileSync(snapPath, "{\n" + lines.join(",\n") + "\n}\n");
+  console.error(`wrote ${bank.length} puzzles (${bank.length - existing.length} new) to ${out}`);
 }
