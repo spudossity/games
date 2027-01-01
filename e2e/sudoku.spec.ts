@@ -242,7 +242,8 @@ test.describe("update banner on iPhone 14", () => {
   });
 });
 
-for (const [width, height] of [[1280, 800], [1280, 720]]) {
+const desktopViewports: [number, number][] = [[1280, 800], [1280, 720]];
+for (const [width, height] of desktopViewports) {
   test.describe(`update banner on desktop ${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
 
