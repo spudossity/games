@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyStep, computeCandidates, explain, grade, initialState, nextStep, type LogicState } from "../src/logic";
+import { applyStep, computeCandidates, explain, grade, initialState, nextStep, TECHNIQUE_ORDER, type LogicState } from "../src/logic";
 import { solve } from "../src/search";
 import { parseGivenString, parseGrid, type Cells, type Digit, type Grid, type Notes, type Technique } from "../src/types";
 
@@ -29,7 +29,25 @@ const P = {
   mediumPointing: "001000079200540010000000000000020006800014025090060000000008060700230890183000002",
   mediumHiddenPair: "000105080000040000076009500410000000090600000050030002000800000200060047030020900",
   needsMore: "000200005900000604080007002000086010200300000000400008003020500002003061070045900",
+  hardNakedTriple: "501000098090000010000000200010380000060402800000000700050004960000030040207960005",
+  hardHiddenTriple: "574930000000000009000200400000000008840007012000300000037000024080050600002090000",
+  hardXWing: "102040000340008000000065000090000000000007035003250060006000290010003007900000100",
+  expertSwordfish: "040000030500106000600005082400002000085000090000700000059000000000407003100080060",
+  expertXyWing: "000210003400003700015700020000000106050000900002805000040102000000004000700000000",
 };
+
+/** Asserts a step is an elimination with exactly these (sorted) cells and removals. */
+function expectElimination(
+  step: ReturnType<typeof nextStep>,
+  technique: Technique,
+  cells: number[],
+  removed: Record<number, number[]>,
+) {
+  expect(step).toMatchObject({ kind: "eliminate", technique });
+  if (step?.kind !== "eliminate") throw new Error("expected elimination");
+  expect([...step.cells].sort((a, b) => a - b)).toEqual(cells);
+  expect(Object.fromEntries(step.eliminations.map((e) => [e.cell, e.digits]))).toEqual(removed);
+}
 
 describe("techniques (nextStep)", () => {
   it("naked single", () => {
@@ -83,6 +101,44 @@ describe("techniques (nextStep)", () => {
     expect(step.eliminations.map((e) => e.cell)).toEqual([9, 10, 11, 18, 19, 20]);
   });
 
+  it("naked triple removes the triple's digits from the rest of the unit", () => {
+    const step = nextStep(state({ 0: [1, 2], 1: [2, 3], 2: [1, 3] }));
+    expectElimination(step, "naked-triple", [0, 1, 2], Object.fromEntries(range(3, 8).map((c) => [c, [1, 2, 3]])));
+  });
+
+  it("hidden triple removes other candidates from the triple cells", () => {
+    const over: Record<number, number[]> = {};
+    for (const c of [3, 4, 5, 6, 7, 8, 9, 10, 11, 18, 19, 20]) over[c] = without(1, 2, 3);
+    const step = nextStep(state(over));
+    const others = [4, 5, 6, 7, 8, 9];
+    expectElimination(step, "hidden-triple", [0, 1, 2], { 0: others, 1: others, 2: others });
+  });
+
+  it("X-Wing removes the digit from the rest of the two columns", () => {
+    const over: Record<number, number[]> = {};
+    for (const c of range(0, 8)) if (c !== 1 && c !== 6) over[c] = without(5);
+    for (const c of range(36, 44)) if (c !== 37 && c !== 42) over[c] = without(5);
+    const step = nextStep(state(over));
+    const removed: Record<number, number[]> = {};
+    for (const r of [1, 2, 3, 5, 6, 7, 8]) for (const col of [1, 6]) removed[r * 9 + col] = [5];
+    expectElimination(step, "x-wing", [1, 6, 37, 42], removed);
+  });
+
+  it("Swordfish removes the digit from the rest of the three columns", () => {
+    const keep = new Set([1, 4, 31, 34, 55, 61]);
+    const over: Record<number, number[]> = {};
+    for (const r of [0, 3, 6]) for (const c of range(r * 9, r * 9 + 8)) if (!keep.has(c)) over[c] = without(5);
+    const step = nextStep(state(over));
+    const removed: Record<number, number[]> = {};
+    for (const r of [1, 2, 4, 5, 7, 8]) for (const col of [1, 4, 7]) removed[r * 9 + col] = [5];
+    expectElimination(step, "swordfish", [1, 4, 31, 34, 55, 61], removed);
+  });
+
+  it("XY-Wing removes z from cells that see both wings", () => {
+    const step = nextStep(state({ 0: [1, 2], 1: [1, 3], 27: [2, 3] }));
+    expectElimination(step, "xy-wing", [0, 1, 27], { 9: [3], 18: [3], 28: [3], 37: [3], 46: [3] });
+  });
+
   it("tries techniques in ladder order (naked single before hidden single)", () => {
     const over: Record<number, number[]> = { 10: [3] };
     for (const c of range(0, 8)) over[c] = without(7);
@@ -122,8 +178,17 @@ describe("techniques (nextStep)", () => {
     expect(c[40]).toBe(ALL);
   });
 
-  it("explain produces text for every implemented technique", () => {
-    for (const s of [state({ 40: [6] }), state({ 0: [1, 2], 1: [1, 2] })]) {
+  it("explain produces text for every technique", () => {
+    const fishOver: Record<number, number[]> = {};
+    for (const c of range(0, 8)) if (c !== 1 && c !== 6) fishOver[c] = without(5);
+    for (const c of range(36, 44)) if (c !== 37 && c !== 42) fishOver[c] = without(5);
+    for (const s of [
+      state({ 40: [6] }),
+      state({ 0: [1, 2], 1: [1, 2] }),
+      state({ 0: [1, 2], 1: [2, 3], 2: [1, 3] }),
+      state(fishOver),
+      state({ 0: [1, 2], 1: [1, 3], 27: [2, 3] }),
+    ]) {
       expect(explain(nextStep(s)!).length).toBeGreaterThan(10);
     }
   });
@@ -161,7 +226,29 @@ describe("grade", () => {
     expect((r as unknown as { techniques: Technique[] }).techniques).toContain("hidden-pair");
   });
 
-  it("unsolved: unique puzzle needing techniques beyond Medium", () => {
+  it.each([
+    ["hardNakedTriple", "naked-triple", "hard"],
+    ["hardHiddenTriple", "hidden-triple", "hard"],
+    ["hardXWing", "x-wing", "hard"],
+    ["expertSwordfish", "swordfish", "expert"],
+    ["expertXyWing", "xy-wing", "expert"],
+  ] as const)("%s: hardest technique is %s, so the level is %s", (key, technique, level) => {
+    const r = grade({ givens: givens(P[key]) });
+    if (r.kind !== "graded") throw new Error("expected graded");
+    expect(r.level).toBe(level);
+    expect(r.techniques).toContain(technique);
+    expect(r.techniques[r.techniques.length - 1]).toBe(technique);
+  });
+
+  it("grading ladder: each level is the hardest technique used, in ladder order", () => {
+    const levelOf = (k: keyof typeof P) => (grade({ givens: givens(P[k]) }) as { level: string }).level;
+    expect(
+      (["beginner", "easy", "mediumPair", "hardXWing", "expertSwordfish"] as const).map(levelOf),
+    ).toEqual(["beginner", "easy", "medium", "hard", "expert"]);
+    expect(TECHNIQUE_ORDER.slice(-5)).toEqual(["naked-triple", "hidden-triple", "x-wing", "swordfish", "xy-wing"]);
+  });
+
+  it("unsolved: unique puzzle needing techniques beyond Expert", () => {
     expect(grade({ givens: givens(P.needsMore) })).toEqual({ kind: "unsolved" });
   });
 
