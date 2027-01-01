@@ -9,7 +9,7 @@ import {
   parseGrid,
   parseLevel,
   parseNotes,
-  parsePuzzleId,
+  parsePuzzleIdFormat,
 } from "../src/types";
 
 describe("parsers", () => {
@@ -44,10 +44,13 @@ describe("parsers", () => {
     expect(parseGivenString(5)).toBeNull();
   });
 
-  it("parsePuzzleId and parseLevel validate", () => {
-    expect(parsePuzzleId("easy-001")).toBe("easy-001");
-    expect(parsePuzzleId("")).toBeNull();
-    expect(parsePuzzleId("a b")).toBeNull();
+  it("parsePuzzleIdFormat and parseLevel validate", () => {
+    expect(parsePuzzleIdFormat("M-0421")).toBe("M-0421");
+    expect(parsePuzzleIdFormat("")).toBeNull();
+    expect(parsePuzzleIdFormat("a b")).toBeNull();
+    expect(parsePuzzleIdFormat("m-0421")).toBeNull();
+    expect(parsePuzzleIdFormat("E-421")).toBeNull();
+    expect(parsePuzzleIdFormat("Z-0421")).toBeNull();
     expect(parseLevel("medium")).toBe("medium");
     expect(parseLevel("insane")).toBeNull();
   });

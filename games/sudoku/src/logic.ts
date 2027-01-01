@@ -20,6 +20,12 @@ import type {
 } from "./types";
 import { gridFromGivens } from "./types";
 
+export type Hint =
+  | { readonly kind: "step"; readonly step: Step; readonly explanation: string }
+  | { readonly kind: "wrong-entry"; readonly cells: readonly [CellIndex, ...CellIndex[]] }
+  | { readonly kind: "solved" }
+  | { readonly kind: "stuck" };
+
 export interface LogicState {
   readonly grid: Grid;
   readonly candidates: Cells<Notes>;
