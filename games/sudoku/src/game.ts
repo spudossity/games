@@ -16,7 +16,8 @@ import type {
   SolvedGrid,
   Step,
 } from "./types";
-import { gridFromGivens } from "./types";
+import { DEFAULT_SHAPE, SHAPES, gridFromGivens, type Shape } from "./types";
+import { unitsFor } from "./units";
 
 export const UNDO_CAP = 100;
 
@@ -25,18 +26,20 @@ const bit = (d: Digit): number => 1 << (d - 1);
 const cellsOf = (cells: PlayerCell[]): Cells<PlayerCell> => cells as unknown as Cells<PlayerCell>;
 const asCell = (i: number): CellIndex => i as CellIndex;
 
-const row = (i: number) => Math.floor(i / 9);
-const col = (i: number) => i % 9;
-const box = (i: number) => Math.floor(row(i) / 3) * 3 + Math.floor(col(i) / 3);
+const peerCache = new Map<Shape, readonly (readonly number[])[]>();
 
-/** The 20 cells sharing a row, column or box with each cell. */
-export const PEERS: readonly (readonly number[])[] = Array.from({ length: 81 }, (_, i) => {
-  const out: number[] = [];
-  for (let j = 0; j < 81; j++) {
-    if (j !== i && (row(j) === row(i) || col(j) === col(i) || box(j) === box(i))) out.push(j);
+/** The cells sharing a row, column or box with each cell, ascending (20 per cell on 9×9). */
+export function peersFor(shape: Shape = DEFAULT_SHAPE): readonly (readonly number[])[] {
+  let out = peerCache.get(shape);
+  if (!out) {
+    out = unitsFor(shape).peers.map((p) => [...p].sort((a, b) => a - b));
+    peerCache.set(shape, out);
   }
   return out;
-});
+}
+
+/** The 9×9 peers, kept for existing callers. */
+export const PEERS: readonly (readonly number[])[] = peersFor(DEFAULT_SHAPE);
 
 /** A puzzle opened for play: its givens and its solution, computed once at open. */
 export interface Session {
@@ -45,16 +48,24 @@ export interface Session {
   readonly solution: SolvedGrid;
 }
 
+/** The shape of the puzzle a session plays. */
+export const sessionShape = (session: Session): Shape => SHAPES[session.puzzle.level];
+
 /** The single start function used by the UI (and by the every-puzzle test). Computes the solution once. */
 export function openPuzzle(puzzle: Puzzle): Session {
   const givens = gridFromGivens(puzzle.givens);
-  const solution = solve(givens);
+  const solution = solve(givens, SHAPES[puzzle.level]);
   if (solution === null) throw new Error(`puzzle ${puzzle.id} has no unique solution`);
   return { puzzle, givens, solution };
 }
 
-export function newGame(puzzleId: PuzzleId): GameState {
-  return { puzzleId, cells: cellsOf(Array.from({ length: 81 }, () => EMPTY)), past: [], future: [] };
+export function newGame(puzzleId: PuzzleId, shape: Shape = DEFAULT_SHAPE): GameState {
+  return {
+    puzzleId,
+    cells: cellsOf(Array.from({ length: shape.size * shape.size }, () => EMPTY)),
+    past: [],
+    future: [],
+  };
 }
 
 export type Action =
@@ -84,10 +95,10 @@ function push(state: GameState, changes: CellChange[]): GameState {
   return { ...state, cells: cellsOf(cells), past, future: [] };
 }
 
-function digitChanges(givens: Grid, state: GameState, cell: CellIndex, digit: Digit): CellChange[] {
+function digitChanges(shape: Shape, givens: Grid, state: GameState, cell: CellIndex, digit: Digit): CellChange[] {
   const before = state.cells[cell]!;
   const changes: CellChange[] = [{ cell, before, after: { value: digit, notes: 0 } }];
-  for (const p of PEERS[cell]!) {
+  for (const p of peersFor(shape)[cell]!) {
     const pc = state.cells[p]!;
     if (givens[p] === null && pc.value === null && (pc.notes & bit(digit)) !== 0) {
       changes.push({ cell: asCell(p), before: pc, after: { value: null, notes: (pc.notes & ~bit(digit)) as Notes } });
@@ -103,15 +114,15 @@ function applyMove(state: GameState, move: Move, dir: "before" | "after"): Playe
 }
 
 /** Candidate state after replaying eliminations up to and including `step` (the hint's logical context). */
-function hintMove(givens: Grid, state: GameState, step: Step, before: LogicState): CellChange[] {
+function hintMove(shape: Shape, givens: Grid, state: GameState, step: Step, before: LogicState): CellChange[] {
   if (step.kind === "place") {
     const { cell, digit } = step.placements[0];
-    return givens[cell] === null ? digitChanges(givens, state, cell, digit) : [];
+    return givens[cell] === null ? digitChanges(shape, givens, state, cell, digit) : [];
   }
   const after = applyStep(before, step).candidates;
   const elim = new Map(step.eliminations.map((e) => [e.cell as number, e.digits.reduce((m, d) => m | bit(d), 0)]));
   const changes: CellChange[] = [];
-  for (let i = 0; i < 81; i++) {
+  for (let i = 0; i < shape.size * shape.size; i++) {
     const cur = state.cells[i]!;
     if (givens[i] !== null || cur.value !== null) continue;
     let notes = cur.notes as number;
@@ -133,7 +144,7 @@ function isReflected(step: Step, state: GameState): boolean {
 /** Cells whose entries differ from the solution. */
 export function wrongEntries(session: Session, state: GameState): CellIndex[] {
   const out: CellIndex[] = [];
-  for (let i = 0; i < 81; i++) {
+  for (let i = 0; i < session.solution.length; i++) {
     const v = state.cells[i]!.value;
     if (session.givens[i] === null && v !== null && v !== session.solution[i]) out.push(asCell(i));
   }
@@ -141,7 +152,7 @@ export function wrongEntries(session: Session, state: GameState): CellIndex[] {
 }
 
 export function isSolved(session: Session, state: GameState): boolean {
-  for (let i = 0; i < 81; i++) {
+  for (let i = 0; i < session.solution.length; i++) {
     const v = session.givens[i] ?? state.cells[i]!.value;
     if (v !== session.solution[i]) return false;
   }
@@ -150,7 +161,7 @@ export function isSolved(session: Session, state: GameState): boolean {
 
 /** The next step not yet reflected on the board, found by the same nextStep() that grades puzzles. */
 function findStep(session: Session, state: GameState): { step: Step; before: LogicState } | null {
-  let ls = initialState(boardGrid(session.givens, state));
+  let ls = initialState(boardGrid(session.givens, state), sessionShape(session));
   for (;;) {
     const step = nextStep(ls);
     if (step === null) return null;
@@ -164,19 +175,21 @@ export function computeHint(session: Session, state: GameState): Hint {
   if (wrong.length > 0) return { kind: "wrong-entry", cells: wrong as [CellIndex, ...CellIndex[]] };
   if (isSolved(session, state)) return { kind: "solved" };
   const found = findStep(session, state);
-  return found === null ? { kind: "stuck" } : { kind: "step", step: found.step, explanation: explain(found.step) };
+  return found === null ? { kind: "stuck" } : { kind: "step", step: found.step, explanation: explain(found.step, sessionShape(session)) };
 }
 
 export function reduce(session: Session, state: GameState, action: Action): GameState {
   const { givens } = session;
+  const shape = sessionShape(session);
   switch (action.type) {
     case "digit": {
       if (givens[action.cell] !== null || state.cells[action.cell]!.value === action.digit) return state;
-      return push(state, digitChanges(givens, state, action.cell, action.digit));
+      if (action.digit > shape.size) return state;
+      return push(state, digitChanges(shape, givens, state, action.cell, action.digit));
     }
     case "note": {
       const before = state.cells[action.cell]!;
-      if (givens[action.cell] !== null || before.value !== null) return state;
+      if (givens[action.cell] !== null || before.value !== null || action.digit > shape.size) return state;
       const notes = (before.notes ^ bit(action.digit)) as Notes;
       return push(state, [{ cell: action.cell, before, after: { value: null, notes } }]);
     }
@@ -188,7 +201,7 @@ export function reduce(session: Session, state: GameState, action: Action): Game
       const found = findStep(session, state);
       if (found === null || wrongEntries(session, state).length > 0) return state;
       // The board is unchanged since the hint was shown (any change clears the hint), so this is the shown step.
-      return push(state, hintMove(givens, state, found.step, found.before));
+      return push(state, hintMove(shape, givens, state, found.step, found.before));
     }
     case "undo": {
       const move = state.past[state.past.length - 1];
@@ -221,12 +234,13 @@ export function reduce(session: Session, state: GameState, action: Action): Game
 }
 
 /** Cells whose value repeats in a row, column or box (givens included). */
-export function conflictCells(grid: Grid): ReadonlySet<number> {
+export function conflictCells(grid: Grid, shape: Shape = DEFAULT_SHAPE): ReadonlySet<number> {
   const out = new Set<number>();
-  for (let i = 0; i < 81; i++) {
+  const peers = peersFor(shape);
+  for (let i = 0; i < shape.size * shape.size; i++) {
     const v = grid[i];
     if (v === null || v === undefined) continue;
-    for (const p of PEERS[i]!) {
+    for (const p of peers[i]!) {
       if (grid[p] === v) {
         out.add(i);
         break;

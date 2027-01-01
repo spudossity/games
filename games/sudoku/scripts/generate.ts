@@ -9,10 +9,20 @@ import { givensFromGrid } from "../src/types";
 
 export const SEED = 20270101;
 export const PER_LEVEL = 1000;
-export const LETTER: Record<Level, string> = { beginner: "B", easy: "E", medium: "M", hard: "H", expert: "X" };
-export const LEVELS: readonly Level[] = ["beginner", "easy", "medium", "hard", "expert"];
+// r1: still 9×9 only; r2 parametrizes this by Shape and reuses the bank.ts constants.
+type Level9 = Exclude<Level, "tiny" | "small">;
+export const LETTER: Record<Level, string> = {
+  tiny: "T",
+  small: "S",
+  beginner: "B",
+  easy: "E",
+  medium: "M",
+  hard: "H",
+  expert: "X",
+};
+export const LEVELS: readonly Level9[] = ["beginner", "easy", "medium", "hard", "expert"];
 // Target given counts used to steer each level (removal stops at the target or when uniqueness blocks it).
-const TARGETS: Record<Level, readonly number[]> = {
+const TARGETS: Record<Level9, readonly number[]> = {
   beginner: [46, 45, 44, 43, 42, 41, 40],
   easy: [39, 38, 36, 34, 32, 30],
   medium: [32, 30, 28, 27, 26],
