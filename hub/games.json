@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "id": "sudoku",
+    "name": "Sudoku",
+    "path": "/games/sudoku/",
+    "icon": "/games/sudoku/icon.svg",
+    "description": "Classic number puzzle with logical hints."
+  }
+]
