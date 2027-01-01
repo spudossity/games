@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { devices, expect, test, type Page } from "@playwright/test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { build } from "vite";
@@ -201,6 +201,36 @@ test("Play by ID: valid id (any case), malformed and unknown ids show an inline 
   await expect(page.locator("#id-error")).toContainText("Unknown puzzle ID");
   await page.goto(play("%E0%A4%A"));
   await expect(page.locator("#id-error")).toContainText("Unknown puzzle ID");
+});
+
+test("empty #/play/ shows the unknown-ID message", async ({ page }) => {
+  await page.goto(play(""));
+  await expect(page.locator("#id-error")).toContainText("Unknown puzzle ID");
+  expect(await page.locator("#game-id").count()).toBe(0);
+  await expect(page).toHaveURL(/#\/$/);
+});
+
+test.describe("update banner on iPhone 14", () => {
+  const { defaultBrowserType: _ignored, ...iphone } = devices["iPhone 14"];
+  test.use(iphone);
+
+  test("banner does not intersect the number pad or the board", async ({ page }) => {
+    await openGame(page);
+    // Wait for the worker to control the page, then fire a second controllerchange (the first is the
+    // install claim, which pwa.js ignores): pwa.js shows the real banner without reloading.
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event("controllerchange")));
+    const banner = page.locator("#update-prompt");
+    await expect(banner).toBeVisible();
+    const b = (await banner.boundingBox())!;
+    for (const sel of [".pad", "#board"]) {
+      const r = (await page.locator(sel).boundingBox())!;
+      const overlap = b.x < r.x + r.width && r.x < b.x + b.width && b.y < r.y + r.height && r.y < b.y + b.height;
+      expect(overlap, `banner overlaps ${sel}`).toBe(false);
+    }
+    await expect(page.locator("#game-id")).toHaveText("Game B-0001"); // still mid-game, no reload
+  });
 });
 
 test("same id gives identical givens across visits", async ({ page }) => {

@@ -26,7 +26,7 @@ function showPrompt(reg: ServiceWorkerRegistration): void {
   const css: Record<string, string> = {
     position: "fixed",
     left: "50%",
-    bottom: "max(1rem, env(safe-area-inset-bottom))",
+    top: "max(0.5rem, env(safe-area-inset-top))",
     transform: "translateX(-50%)",
     "min-height": "44px",
     padding: "0.75rem 1.25rem",
