@@ -71,9 +71,12 @@ describe("PWA build", () => {
     expect(await read("sw.js")).toMatch(/addEventListener\(`fetch`|addEventListener\("fetch"/);
   });
 
-  it("every emitted file is in the precache list (and in sw.js)", async () => {
+  it("every emitted file except sw.js is in the precache list (and in sw.js)", async () => {
     const sw = await read("sw.js");
-    for (const f of await emitted(dist)) expect(result.precache).toContain(`/games/${f}`);
+    for (const f of await emitted(dist)) {
+      if (f === "sw.js") expect(result.precache).not.toContain("/games/sw.js");
+      else expect(result.precache).toContain(`/games/${f}`);
+    }
     for (const url of result.precache) expect(sw).toContain(JSON.stringify(url).replaceAll('"', "`"));
     expect(result.precache).toContain("/games/");
     expect(result.precache).toContain("/games/alpha/");

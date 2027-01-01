@@ -119,7 +119,7 @@ export async function build(
     const file = path.join(outDir, f);
     await writeFile(file, injectPwaTags(await readFile(file, "utf8")));
   }
-  const precache = precacheList([...(await walk(outDir)), "sw.js"]);
+  const precache = precacheList(await walk(outDir));
   await buildScript(path.join(root, "hub", "sw.ts"), outDir, "sw.js", {
     ...define,
     __GAMES_FILES__: JSON.stringify(precache),

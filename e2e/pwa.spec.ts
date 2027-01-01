@@ -51,12 +51,14 @@ test.beforeEach(async ({ request }) => {
   await setRelease(request, "v1");
 });
 
-test("AC2 installable: manifest, icons, Apple meta and SW fetch handler", async ({ page, context }) => {
+test("AC2 installable: manifest, icons, Apple meta and SW fetch handler", async ({ page, context, browserName }) => {
   await firstVisit(page);
-  const cdp = await context.newCDPSession(page);
-  await expect
-    .poll(async () => (await cdp.send("Page.getInstallabilityErrors")).installabilityErrors.length)
-    .toBe(0);
+  if (browserName === "chromium") {
+    const cdp = await context.newCDPSession(page);
+    await expect
+      .poll(async () => (await cdp.send("Page.getInstallabilityErrors")).installabilityErrors.length)
+      .toBe(0);
+  }
   for (const sel of [
     'link[rel="manifest"][href="/games/manifest.webmanifest"]',
     'link[rel="apple-touch-icon"][href="/games/icons/apple-touch-icon.png"]',
@@ -271,7 +273,25 @@ test("AC22 a cold launch directly into a game shows the prompt instead of reload
   await publishAndPrompt(page, request, "v2");
   await page.goto("/games/alpha/");
   await expect(page.locator(PROMPT)).toBeVisible();
+  await page.evaluate(() => ((window as unknown as { marker: number }).marker = 1));
   await page.waitForTimeout(1000);
+  await expect(page.locator("h1")).toHaveText("alpha 1.0.0");
+  expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
+});
+
+test("AC22 a game page never auto-reloads when another page applies the update", async ({ page, context, request }) => {
+  await firstVisit(page);
+  await page.goto("/games/alpha/");
+  await expect(page.locator("h1")).toHaveText("alpha 1.0.0");
+  await publishAndPrompt(page, request, "v2");
+  await page.evaluate(() => ((window as unknown as { marker: number }).marker = 1));
+  const hub = await context.newPage();
+  const loaded = hub.waitForEvent("load");
+  await hub.goto("/games/");
+  await loaded;
+  await expect(hub.locator("#version")).toHaveText("Version 2.0.0");
+  await page.waitForTimeout(1000);
+  expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
   await expect(page.locator("h1")).toHaveText("alpha 1.0.0");
 });
 
@@ -336,12 +356,15 @@ test("AC34 /games and /games/<id> redirect online; offline /games/<id> serves th
 
 test("precache holds every emitted file", async ({ page, request }) => {
   await firstVisit(page);
-  const files: string[] = await (await request.get(`${B}/__files`)).json();
+  const files: string[] = ((await (await request.get(`${B}/__files`)).json()) as string[]).filter(
+    (f) => f !== "/games/sw.js",
+  );
   const cached = await page.evaluate(async () => {
     const cache = await caches.open("games-1.0.0");
     return (await cache.keys()).map((r) => new URL(r.url).pathname);
   });
   for (const f of files) expect(cached).toContain(f);
+  expect(cached).not.toContain("/games/sw.js");
 });
 
 test("no CSP violation while loading, registering and playing offline", async ({ page, context }) => {

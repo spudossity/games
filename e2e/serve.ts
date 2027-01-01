@@ -16,9 +16,11 @@ const RELEASES: Record<string, { version: string; games: string[] }> = {
   v3: { version: "3.0.0", games: ["alpha", "beta"] },
 };
 
+const CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'";
+
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
+  ".js": "application/javascript",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json",
   ".webmanifest": "application/manifest+json",
@@ -50,7 +52,7 @@ createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   const p = url.pathname;
   const send = (status: number, body: string | Buffer, headers: Record<string, string> = {}) => {
-    res.writeHead(status, headers);
+    res.writeHead(status, { "content-security-policy": CSP, ...headers });
     res.end(body);
   };
   if (p === "/__set") {
@@ -70,7 +72,8 @@ createServer(async (req, res) => {
     });
   }
   if (p === "/outside.txt" || p.startsWith("/games-other/")) return send(200, "outside");
-  log.push({ path: p, cache: String(req.headers["cache-control"] ?? "") });
+  const entry = { path: p, cache: "" };
+  log.push(entry);
   if (failPrefix && p.startsWith(failPrefix)) return send(503, "down");
   if (p === "/games") return send(301, "", { location: "/games/" });
   if (!p.startsWith("/games/")) return send(404, "not found");
@@ -84,6 +87,7 @@ createServer(async (req, res) => {
   } else if (!st) return send(404, "not found");
   const body = await readFile(path.join(dist, rel));
   const immutable = rel.includes("assets/");
+  entry.cache = immutable ? "public, max-age=31536000, immutable" : "no-cache";
   send(200, body, {
     "content-type": TYPES[path.extname(rel)] ?? "application/octet-stream",
     "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
