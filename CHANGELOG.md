@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/spudossity/games/compare/v0.2.0...v0.2.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **sudoku:** move update banner off the number pad; message for empty play ID ([#26](https://github.com/spudossity/games/issues/26)) ([17ccd2f](https://github.com/spudossity/games/commit/17ccd2f40abc50806433f0fefe73ab4e522862b7))
+
 ## [0.2.0](https://github.com/spudossity/games/compare/v0.1.0...v0.2.0) (2027-01-01)
 
 
