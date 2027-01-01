@@ -326,7 +326,8 @@ test("AC1 offline: every level, every picker page, and first/middle/last puzzle 
     for (const name of await caches.keys()) for (const r of await (await caches.open(name)).keys()) urls.push(new URL(r.url).pathname);
     return urls;
   });
-  for (const f of distFiles(path.join(ROOT, "dist"))) expect(cached, f).toContain(`/games/${f}`);
+  // sw.js is deliberately not precached (it must always revalidate); see e2e/pwa.spec.ts.
+  for (const f of distFiles(path.join(ROOT, "dist")).filter((f) => f !== "sw.js")) expect(cached, f).toContain(`/games/${f}`);
 
   await context.setOffline(true);
   const failed: string[] = [];
