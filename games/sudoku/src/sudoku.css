@@ -217,6 +217,21 @@ button, a, input, label { touch-action: manipulation; }
 .sheet h2 { margin: 0 0 0.5rem; font-size: 1.25rem; }
 .sheet .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
 
+/* ---- Tiny 4×4 and Small 6×6: grid, box borders (.br/.bb come from Shape), notes and pad scale with size ---- */
+.board[data-size="4"] { --n: 4; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); }
+.board[data-size="6"] { --n: 6; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(6, 1fr); }
+.board[data-size="4"] .cell, .board[data-size="6"] .cell { font-size: calc(var(--bs) / var(--n) * 0.58); }
+.board[data-size="4"] .cell:nth-child(9n), .board[data-size="6"] .cell:nth-child(9n) { border-right: 1px solid var(--line); }
+.board[data-size="4"] .cell:nth-child(4n), .board[data-size="6"] .cell:nth-child(6n) { border-right: 0; }
+.board[data-size="4"] .cell:nth-child(n + 13), .board[data-size="6"] .cell:nth-child(n + 31) { border-bottom: 0; }
+.board[data-size="4"] .cell.br, .board[data-size="6"] .cell.br { border-right: 2px solid var(--line-strong); }
+.board[data-size="4"] .cell.bb, .board[data-size="6"] .cell.bb { border-bottom: 2px solid var(--line-strong); }
+.board[data-size="4"] .cell .notes, .board[data-size="6"] .cell .notes { font-size: calc(var(--bs) / var(--n) * 0.22); }
+.board[data-size="4"] .cell .notes { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+.board[data-size="6"] .cell .notes { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); }
+.pad[data-size="4"] { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+.pad[data-size="6"] { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, 1fr); }
+
 /* ---- landscape and desktop: pad beside the grid ---- */
 @media (min-width: 900px), (orientation: landscape) and (max-height: 560px) {
   .app {

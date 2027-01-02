@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BANK } from "../src/bank";
 import { solve } from "../src/search";
+import { resetProgress } from "../src/storage";
 import { gridFromGivens } from "../src/types";
 import { mount, PAGE_SIZE } from "../src/ui";
 
@@ -147,6 +148,76 @@ describe("sudoku UI (jsdom)", () => {
     await flush();
     expect(document.querySelectorAll(".pick")).toHaveLength(PAGE_SIZE);
     expect(localStorage.getItem("sudoku:progress")).toBe("{oops");
+  });
+
+  const SMALL = [
+    { level: "tiny", id: "T-0001", size: 4, boxRows: 2, boxCols: 2, total: 500 },
+    { level: "small", id: "S-0001", size: 6, boxRows: 2, boxCols: 3, total: 1000 },
+  ] as const;
+
+  it("AC50 pad shows digits 1 through size", async () => {
+    for (const [id, size] of [...SMALL.map((s) => [s.id, s.size] as const), ["B-0001", 9] as const]) {
+      await go(`#/play/${id}`);
+      const digits = [...document.querySelectorAll<HTMLElement>(".pad .digit")].map((b) => b.textContent);
+      expect(digits, id).toEqual(Array.from({ length: size }, (_, k) => String(k + 1)));
+      await go("#/");
+    }
+    // The keyboard accepts only 1..size.
+    await go("#/play/T-0001");
+    const p = BANK.find((x) => x.id === "T-0001")!;
+    const a = [...p.givens].findIndex((c) => c === "0");
+    $(`.cell[data-i="${a}"]`).click();
+    key("5");
+    expect($(`.cell[data-i="${a}"] .val`).textContent).toBe("");
+    key("4");
+    expect($(`.cell[data-i="${a}"] .val`).textContent).toBe("4");
+  });
+
+  it("AC51 board renders box borders from shape", async () => {
+    for (const s of SMALL) {
+      await go(`#/play/${s.id}`);
+      const cells = [...document.querySelectorAll<HTMLElement>(".cell")];
+      expect(cells).toHaveLength(s.size * s.size);
+      cells.forEach((c, i) => {
+        const row = Math.floor(i / s.size);
+        const col = i % s.size;
+        expect(c.classList.contains("br"), `${s.id} r${row}c${col} right`).toBe((col + 1) % s.boxCols === 0 && col !== s.size - 1);
+        expect(c.classList.contains("bb"), `${s.id} r${row}c${col} bottom`).toBe((row + 1) % s.boxRows === 0 && row !== s.size - 1);
+      });
+      await go("#/");
+    }
+  });
+
+  it("AC52 progress counts include tiny and small, and saved games resume for both", async () => {
+    resetProgress(); // lifts the save block left by the corrupt-record test on the shared storage object
+    expect([...document.querySelectorAll(".level")].map((b) => (b as HTMLElement).dataset["level"])).toEqual([
+      "tiny", "small", "beginner", "easy", "medium", "hard", "expert",
+    ]);
+    expect($('.level[data-level="tiny"] .level-count').textContent).toBe("0 / 500");
+    expect($('.level[data-level="small"] .level-count').textContent).toBe("0 / 1000");
+    for (const s of SMALL) {
+      const p = BANK.find((x) => x.id === s.id)!;
+      const solution = solve(gridFromGivens(p.givens), s)!;
+      const blanks = [...p.givens].flatMap((c, i) => (c === "0" ? [i] : []));
+      // Resume: one entry, leave, come back.
+      await go(`#/play/${s.id}`);
+      $(`.cell[data-i="${blanks[0]}"]`).click();
+      key(String(solution[blanks[0]!]));
+      await go("#/");
+      await go(`#/play/${s.id}`);
+      expect($(`.cell[data-i="${blanks[0]}"] .val`).textContent).toBe(String(solution[blanks[0]!]));
+      // Solve.
+      for (const i of blanks) {
+        $(`.cell[data-i="${i}"]`).click();
+        key(String(solution[i]));
+      }
+      expect($(".sheet").textContent).toContain(`Solved ${s.id}!`);
+      await go("#/");
+      expect($(`.level[data-level="${s.level}"] .level-count`).textContent).toBe(`1 / ${s.total}`);
+      $(`.level[data-level="${s.level}"]`).click();
+      expect($(`.pick[data-id="${s.id}"] .check`)).not.toBeNull();
+    }
+    expect(JSON.parse(localStorage.getItem("sudoku:progress")!).schemaVersion).toBe(1);
   });
 
   it("hint opens an overlay, apply is undoable", async () => {

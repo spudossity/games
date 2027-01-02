@@ -1,5 +1,5 @@
 // DOM UI: puzzle picker, Play by ID, the board, toolbar, pad and overlays. No inline styles or handlers (CSP).
-import { BY_LEVEL, LEVELS, LEVEL_LABEL, getPuzzle, parsePuzzleId } from "./bank";
+import { ALL_LEVELS, BY_LEVEL, LEVEL_LABEL, getPuzzle, parsePuzzleId } from "./bank";
 import {
   boardGrid,
   computeHint,
@@ -8,7 +8,7 @@ import {
   newGame,
   noteBit,
   openPuzzle,
-  PEERS,
+  peersFor,
   reduce,
   type Action,
   type Session,
@@ -28,10 +28,10 @@ import {
   type SudokuSettingsV1,
 } from "./storage";
 import type { Hint } from "./logic";
-import type { CellIndex, Digit, GameState, Level, PuzzleId } from "./types";
+import { SHAPES, type CellIndex, type Digit, type GameState, type Level, type PuzzleId } from "./types";
 
 export const PAGE_SIZE = 100;
-const DIGITS: readonly Digit[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const digitsFor = (size: number): readonly Digit[] => ([1, 2, 3, 4, 5, 6, 7, 8, 9] as const).slice(0, size);
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -140,7 +140,7 @@ export function mount(root: HTMLElement): void {
       e.preventDefault();
       const id = parsePuzzleId(input.value);
       if (id === null) {
-        err.textContent = "Unknown puzzle ID. Use a level letter (B, E, M, H or X), a hyphen and four digits, like M-0421.";
+        err.textContent = "Unknown puzzle ID. Use a level letter (T, S, B, E, M, H or X), a hyphen and four digits, like M-0421.";
         return;
       }
       location.hash = `#/play/${id}`;
@@ -161,7 +161,7 @@ export function mount(root: HTMLElement): void {
     }
 
     const tabs = el("div", "levels", "", { role: "group", "aria-label": "Level" });
-    for (const level of LEVELS) {
+    for (const level of ALL_LEVELS) {
       const b = button("btn level", "", undefined);
       b.dataset["level"] = level;
       b.append(
@@ -227,7 +227,7 @@ export function mount(root: HTMLElement): void {
     const puzzle = getPuzzle(id);
     const session: Session = openPuzzle(puzzle); // the solution is computed once, here
 
-    let state: GameState = newGame(id);
+    let state: GameState = newGame(id, SHAPES[puzzle.level]);
     let elapsedBase = 0;
     let done = false;
     let notice = "";
@@ -271,13 +271,22 @@ export function mount(root: HTMLElement): void {
     restartBtn.id = "restart";
     header.append(back, title, timer, conflictsBtn, restartBtn);
 
+    const shape = SHAPES[puzzle.level];
+    const { size } = shape;
+    const cells = size * size;
+    const DIGITS = digitsFor(size);
+    const peerTable = peersFor(shape);
     const board = el("div", "board", "", { id: "board", role: "grid", "aria-label": "Sudoku board" });
+    board.dataset["size"] = String(size);
     const cellEls: HTMLButtonElement[] = [];
-    for (let i = 0; i < 81; i++) {
+    for (let i = 0; i < cells; i++) {
       const c = el("button", "cell", "", { type: "button", role: "gridcell" });
       c.dataset["i"] = String(i);
-      if (i % 9 === 2 || i % 9 === 5) c.classList.add("br");
-      if (Math.floor(i / 9) === 2 || Math.floor(i / 9) === 5) c.classList.add("bb");
+      const row = Math.floor(i / size);
+      const col = i % size;
+      // Box borders come from Shape, never on the board's outer edges.
+      if ((col + 1) % shape.boxCols === 0 && col !== size - 1) c.classList.add("br");
+      if ((row + 1) % shape.boxRows === 0 && row !== size - 1) c.classList.add("bb");
       c.append(el("span", "val"), el("span", "notes"));
       cellEls.push(c);
       board.append(c);
@@ -299,6 +308,7 @@ export function mount(root: HTMLElement): void {
 
     const hintLine = el("div", "hintline", "", { id: "hintline", "aria-live": "polite" });
     const pad = el("div", "pad");
+    pad.dataset["size"] = String(size);
     const padBtns = DIGITS.map((d) => {
       const b = button("btn digit", String(d));
       b.dataset["digit"] = String(d);
@@ -324,12 +334,12 @@ export function mount(root: HTMLElement): void {
 
     function updateBoard(): void {
       const grid = boardGrid(session.givens, state);
-      const conflicts = settings.highlightConflicts ? conflictCells(grid) : new Set<number>();
+      const conflicts = settings.highlightConflicts ? conflictCells(grid, shape) : new Set<number>();
       const sel = selected;
-      const peers = sel === null ? new Set<number>() : new Set(PEERS[sel]);
+      const peers = sel === null ? new Set<number>() : new Set(peerTable[sel]);
       const selVal = sel === null ? null : grid[sel];
       const hl = hintCells();
-      for (let i = 0; i < 81; i++) {
+      for (let i = 0; i < cells; i++) {
         const c = cellEls[i]!;
         const given = session.givens[i] !== null;
         const pc = state.cells[i]!;
@@ -351,8 +361,8 @@ export function mount(root: HTMLElement): void {
         c.classList.toggle("same", v !== null && v === selVal && i !== sel);
         c.classList.toggle("conflict", conflicts.has(i));
         c.classList.toggle("hinted", hl.has(i));
-        const r = Math.floor(i / 9) + 1;
-        const k = (i % 9) + 1;
+        const r = Math.floor(i / size) + 1;
+        const k = (i % size) + 1;
         c.setAttribute(
           "aria-label",
           `Row ${r}, column ${k}, ${v === null ? (pc.notes !== 0 ? "notes" : "empty") : `${v}${given ? ", given" : ""}`}`,
@@ -548,10 +558,10 @@ export function mount(root: HTMLElement): void {
       updateBoard();
     }
     function move(dr: number, dc: number): void {
-      const cur = selected ?? 40;
-      const r = Math.min(8, Math.max(0, Math.floor(cur / 9) + (selected === null ? 0 : dr)));
-      const c = Math.min(8, Math.max(0, (cur % 9) + (selected === null ? 0 : dc)));
-      select(r * 9 + c);
+      const cur = selected ?? Math.floor(size / 2) * size + Math.floor(size / 2); // centre cell (40 on 9×9)
+      const r = Math.min(size - 1, Math.max(0, Math.floor(cur / size) + (selected === null ? 0 : dr)));
+      const c = Math.min(size - 1, Math.max(0, (cur % size) + (selected === null ? 0 : dc)));
+      select(r * size + c);
     }
 
     board.addEventListener("click", (e) => {
@@ -595,7 +605,8 @@ export function mount(root: HTMLElement): void {
       const numpad = /^Numpad([1-9])$/.exec(e.code);
       if (/^[1-9]$/.test(e.key) || numpad) {
         e.preventDefault();
-        enter(Number(numpad ? numpad[1] : e.key) as Digit);
+        const d = Number(numpad ? numpad[1] : e.key);
+        if (d <= size) enter(d as Digit);
         return;
       }
       switch (e.key) {

@@ -18,6 +18,15 @@ describe("hub rendering", () => {
     expect(tiles[0]?.textContent).toBe("Alpha");
     expect(tiles[0]?.hasAttribute("target")).toBe(false);
   });
+  it("lists optional levels on the tile in order", () => {
+    const [entry] = parseCatalog([
+      { id: "gamma", name: "Gamma", path: "/games/gamma/", icon: "/games/gamma/i.png", description: "g", levels: ["One", "Two"] },
+    ]);
+    const root = document.createElement("main");
+    renderTiles(root, [entry!]);
+    expect([...root.querySelectorAll(".tile-levels li")].map((li) => li.textContent)).toEqual(["One", "Two"]);
+    expect(() => parseCatalog([{ ...entry, levels: [] }])).toThrow(/levels/);
+  });
   it("renders an empty catalog without tiles", () => {
     const root = document.createElement("main");
     renderTiles(root, []);

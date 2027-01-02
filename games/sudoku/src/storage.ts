@@ -1,6 +1,7 @@
 // localStorage persistence. Every key is `<gameId>:<name>`; Sudoku can only name `sudoku:` keys.
-import type { CellChange, GameState, Move, Notes, PlayerCell, PuzzleId } from "./types";
-import { parseDigit, parseNotes, parsePuzzleIdFormat } from "./types";
+import { LEVEL_LETTER } from "./bank";
+import type { CellChange, GameState, Level, Move, Notes, PlayerCell, PuzzleId, Shape } from "./types";
+import { SHAPES, parseCellIndex, parseDigit, parseNotes, parsePuzzleIdFormat } from "./types";
 
 export type StorageKey<G extends string, N extends string> = `${G}:${N}`;
 type SudokuKey = StorageKey<"sudoku", string>;
@@ -100,16 +101,22 @@ const corrupt = (raw: unknown): Loaded<never> => ({ kind: "read-only", reason: "
 
 // ---- shape validation (boundary parsers; never throw) ----
 
-function parsePlayerCell(v: unknown): PlayerCell | null {
+/** The shape of a saved puzzle, from its id's level letter. */
+function shapeOfId(id: PuzzleId): Shape | null {
+  const level = (Object.keys(LEVEL_LETTER) as Level[]).find((l) => LEVEL_LETTER[l] === id[0]);
+  return level === undefined ? null : SHAPES[level];
+}
+
+function parsePlayerCell(v: unknown, shape: Shape): PlayerCell | null {
   if (!isObj(v)) return null;
-  const notes = parseNotes(v["notes"]);
+  const notes = parseNotes(v["notes"], shape);
   if (notes === null) return null;
   if (v["value"] === null) return { value: null, notes };
-  const d = parseDigit(v["value"]);
+  const d = parseDigit(v["value"], shape);
   return d !== null && notes === 0 ? { value: d, notes: 0 } : null;
 }
 
-function parseMoves(v: unknown): Move[] | null {
+function parseMoves(v: unknown, shape: Shape): Move[] | null {
   if (!Array.isArray(v) || v.length > 100) return null;
   const out: Move[] = [];
   for (const m of v) {
@@ -118,10 +125,11 @@ function parseMoves(v: unknown): Move[] | null {
     for (const c of m) {
       if (!isObj(c)) return null;
       const cell = c["cell"];
-      const before = parsePlayerCell(c["before"]);
-      const after = parsePlayerCell(c["after"]);
-      if (typeof cell !== "number" || !Number.isInteger(cell) || cell < 0 || cell > 80 || !before || !after) return null;
-      changes.push({ cell: cell as CellChange["cell"], before, after });
+      const before = parsePlayerCell(c["before"], shape);
+      const after = parsePlayerCell(c["after"], shape);
+      const idx = parseCellIndex(cell, shape);
+      if (idx === null || !before || !after) return null;
+      changes.push({ cell: idx, before, after });
     }
     out.push(changes as unknown as Move);
   }
@@ -132,15 +140,16 @@ function parseState(v: unknown): GameState | null {
   if (!isObj(v)) return null;
   const puzzleId = parsePuzzleIdFormat(v["puzzleId"]);
   const rawCells = v["cells"];
-  if (puzzleId === null || !Array.isArray(rawCells) || rawCells.length !== 81) return null;
+  const shape = puzzleId === null ? null : shapeOfId(puzzleId);
+  if (puzzleId === null || shape === null || !Array.isArray(rawCells) || rawCells.length !== shape.size * shape.size) return null;
   const cells: PlayerCell[] = [];
   for (const c of rawCells) {
-    const pc = parsePlayerCell(c);
+    const pc = parsePlayerCell(c, shape);
     if (pc === null) return null;
     cells.push(pc);
   }
-  const past = parseMoves(v["past"]);
-  const future = parseMoves(v["future"]);
+  const past = parseMoves(v["past"], shape);
+  const future = parseMoves(v["future"], shape);
   if (past === null || future === null) return null;
   return { puzzleId, cells: cells as unknown as GameState["cells"], past, future };
 }
