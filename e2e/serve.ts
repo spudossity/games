@@ -10,10 +10,13 @@ import { writeFixtureRoot } from "./fixture";
 const PORT = 4174;
 const base = path.resolve(import.meta.dirname, "..", ".e2e");
 
-const RELEASES: Record<string, { version: string; games: string[] }> = {
+// `real` releases are builds of this repository (the actual games), used by e2e/words.spec.ts.
+const RELEASES: Record<string, { version: string; games: string[]; real?: boolean }> = {
   v1: { version: "1.0.0", games: ["alpha", "beta"] },
   v2: { version: "2.0.0", games: ["alpha", "beta", "gamma"] },
   v3: { version: "3.0.0", games: ["alpha", "beta"] },
+  w1: { version: "1.0.0", games: [], real: true },
+  w2: { version: "2.0.0", games: [], real: true },
 };
 
 const CSP = "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'";
@@ -39,6 +42,10 @@ async function files(dir: string, rel = ""): Promise<string[]> {
 }
 
 for (const [name, r] of Object.entries(RELEASES)) {
+  if (r.real) {
+    await build(path.resolve(import.meta.dirname, ".."), path.join(base, name, "dist"), r.version);
+    continue;
+  }
   const root = path.join(base, name, "root");
   await writeFixtureRoot(root, r.games, r.version);
   await build(root, path.join(base, name, "dist"), r.version);
