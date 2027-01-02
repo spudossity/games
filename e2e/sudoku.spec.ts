@@ -180,6 +180,88 @@ test("AC14 keyboard and mouse: digits, arrows, backspace, N for notes, undo/redo
   await expect(cell(a).locator(".val")).toHaveText("4");
 });
 
+// ---------------------------------------------------------------- given vs entered digits (issue #54)
+
+const styleOf = (page: Page, i: number) =>
+  page.locator(`.cell[data-i="${i}"]`).evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { weight: Number(s.fontWeight), color: s.color };
+  });
+
+test("G1/G2/G3/G5 given and entered digits differ in weight and colour, also after reload; givens stay locked", async ({ page }) => {
+  await page.goto("/games/sudoku/");
+  await page.evaluate(() => localStorage.clear());
+  await openGame(page, "B-0001");
+  const givens = puzzles.find((p) => p.id === "B-0001")!.givens;
+  const g = [...givens].findIndex((c) => c !== "0");
+  const e = [...givens].findIndex((c) => c === "0");
+
+  await page.locator(`.cell[data-i="${e}"]`).click();
+  await page.keyboard.press("4");
+  await expect(page.locator(`.cell[data-i="${e}"] .val`)).toHaveText("4");
+
+  const check = async () => {
+    const given = await styleOf(page, g);
+    const entered = await styleOf(page, e);
+    expect(given.weight).toBeGreaterThanOrEqual(600);
+    expect(entered.weight).toBeLessThan(given.weight);
+    expect(entered.color).not.toBe(given.color);
+  };
+  await check();
+
+  // G2: after reload from saved progress.
+  await page.reload();
+  await expect(page.locator(`.cell[data-i="${e}"] .val`)).toHaveText("4");
+  await check();
+
+  // G3: the given stays locked; the entered digit stays editable.
+  const before = await page.locator(`.cell[data-i="${g}"] .val`).textContent();
+  await page.locator(`.cell[data-i="${g}"]`).click();
+  await page.keyboard.press(before === "9" ? "1" : "9");
+  await expect(page.locator(`.cell[data-i="${g}"] .val`)).toHaveText(before!);
+  await page.locator(`.cell[data-i="${e}"]`).click();
+  await page.keyboard.press("Backspace");
+  await expect(page.locator(`.cell[data-i="${e}"] .val`)).toHaveText("");
+});
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`G2/G4 ${scheme}: both styles differ and keep >= 4.5:1 contrast in every cell state`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await openGame(page, "B-0001");
+    const results = await page.evaluate(() => {
+      const lum = (rgb: string) => {
+        const [r, g, b] = rgb.match(/[\d.]+/g)!.slice(0, 3).map((v) => {
+          const c = Number(v) / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+      };
+      const ratio = (a: string, b: string) => {
+        const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+        return (hi! + 0.05) / (lo! + 0.05);
+      };
+      const cells = [...document.querySelectorAll<HTMLElement>(".cell")];
+      const out: { state: string; kind: string; ratio: number; weight: number; color: string }[] = [];
+      for (const [kind, c] of [["given", cells.find((x) => x.classList.contains("given"))!], ["entered", cells.find((x) => !x.classList.contains("given"))!]] as const) {
+        for (const state of ["", "peer", "same", "hinted", "conflict", "selected"]) {
+          c.classList.remove("peer", "same", "hinted", "conflict", "selected");
+          if (state) c.classList.add(state);
+          const s = getComputedStyle(c);
+          out.push({ state: state || "plain", kind, ratio: ratio(s.color, s.backgroundColor), weight: Number(s.fontWeight), color: s.color });
+        }
+      }
+      return out;
+    });
+    for (const r of results) expect(r.ratio, `${r.kind} on ${r.state}`).toBeGreaterThanOrEqual(4.5);
+    for (const state of ["plain", "peer", "same", "hinted", "conflict", "selected"]) {
+      const given = results.find((r) => r.kind === "given" && r.state === state)!;
+      const entered = results.find((r) => r.kind === "entered" && r.state === state)!;
+      expect(entered.weight, state).toBeLessThan(given.weight);
+      expect(entered.color, state).not.toBe(given.color);
+    }
+  });
+}
+
 // ---------------------------------------------------------------- play by id, solved tracking, picker
 
 test("Play by ID: valid id (any case), malformed and unknown ids show an inline error, URL works", async ({ page }) => {
