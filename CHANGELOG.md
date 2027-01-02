@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/spudossity/games/compare/v0.3.0...v0.3.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **hub:** show only icon and title on game tiles ([#43](https://github.com/spudossity/games/issues/43)) ([cb676ef](https://github.com/spudossity/games/commit/cb676efe8607c226b6926a19bd56f10c668b681d))
+
 ## [0.3.0](https://github.com/spudossity/games/compare/v0.2.2...v0.3.0) (2027-01-02)
 
 
