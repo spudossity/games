@@ -170,7 +170,8 @@ export function mount(root: HTMLElement, bank: WordBank): void {
     ] as const) {
       list.append(h("li", {}, `${k}: ${v}`));
     }
-    view.replaceChildren(play, h("h2", {}, "Statistics"), list, h("h2", {}, "Guess distribution"), dist);
+    const count = h("p", { id: "played-count" }, `${Object.keys(progressNow().played).length} played`);
+    view.replaceChildren(count, play, h("h2", {}, "Statistics"), list, h("h2", {}, "Guess distribution"), dist);
   }
 
   function renderResult(id: WordId, state: GameState | null, grid: HTMLElement | null): void {

@@ -35,7 +35,6 @@ h1 { font-size: 1.5rem; margin: 1rem; }
 
 .tile-icon { width: 4rem; height: 4rem; }
 .tile-name { font-size: 1.125rem; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
-.tile-count { font-size: 0.875rem; opacity: 0.75; }
 .empty { grid-column: 1 / -1; }
 
 #hub-footer { padding: 0 1rem 1rem; font-size: 0.875rem; opacity: 0.75; }

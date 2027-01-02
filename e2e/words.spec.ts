@@ -134,9 +134,13 @@ test("W10 hub entry and naming", async ({ page }) => {
   const tile = page.locator('a.tile[data-game-id="words"]');
   await expect(tile).toContainText("Words");
   await expect(tile).toHaveAttribute("href", "/games/words/");
-  await expect(tile).toContainText("0 played");
+  // Hub tiles show only the icon and the title (Lead decision; same pattern as AC1 in hub.spec.ts).
+  await expect(tile).toHaveText("Words");
+  await expect(tile.locator("img.tile-icon")).toHaveCount(1);
+  await expect(tile.locator("*")).toHaveCount(2);
   await tile.click();
   await expect(page).toHaveURL(/\/games\/words\/$/);
+  await expect(page.locator("#played-count")).toHaveText("0 played");
   await expect(page.locator("#version")).toHaveText("Version 1.0.0");
   const lic = page.locator('#footer a[href="/games/words/licenses.txt"]');
   await expect(lic).toBeVisible();
@@ -146,8 +150,10 @@ test("W10 hub entry and naming", async ({ page }) => {
   const keys = await page.evaluate(() => Object.keys(localStorage));
   expect(keys.filter((k) => /wordle/i.test(k))).toEqual([]);
   expect(await page.content()).not.toMatch(/wordle/i);
+  await page.goto("/games/words/");
+  await expect(page.locator("#played-count")).toHaveText("1 played");
   await page.goto("/games/");
-  await expect(page.locator('a.tile[data-game-id="words"]')).toContainText("1 played");
+  await expect(page.locator('a.tile[data-game-id="words"]')).toHaveText("Words");
   expect(await page.content()).not.toMatch(/wordle/i);
   expect(await page.url()).not.toMatch(/wordle/i);
 });

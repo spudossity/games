@@ -2,19 +2,7 @@ import type { CatalogEntry } from "./catalog";
 
 const KNOWN_KEY = "hub:known-games";
 
-/** Read-only count of distinct completed Words; 0 when missing or invalid. Does not import the Words bundle. */
-export function wordsPlayedCount(storage: Storage): number {
-  try {
-    const raw = JSON.parse(storage.getItem("words:progress") ?? "null") as { schemaVersion?: unknown; played?: unknown } | null;
-    const played = raw?.played;
-    if (raw?.schemaVersion !== 1 || typeof played !== "object" || played === null || Array.isArray(played)) return 0;
-    return Object.keys(played).length;
-  } catch {
-    return 0;
-  }
-}
-
-export function renderTiles(root: HTMLElement, entries: readonly CatalogEntry[], storage?: Storage): void {
+export function renderTiles(root: HTMLElement, entries: readonly CatalogEntry[]): void {
   root.replaceChildren();
   if (entries.length === 0) {
     const p = document.createElement("p");
@@ -37,12 +25,6 @@ export function renderTiles(root: HTMLElement, entries: readonly CatalogEntry[],
     name.className = "tile-name";
     name.textContent = entry.name;
     a.append(img, name);
-    if (entry.id === "words" && storage) {
-      const count = document.createElement("span");
-      count.className = "tile-count";
-      count.textContent = `${wordsPlayedCount(storage)} played`;
-      a.append(count);
-    }
     root.append(a);
   }
 }
