@@ -7,7 +7,7 @@
   --line-strong: #1c2430;
   --cell: #ffffff;
   --given: #1c2430;
-  --entry: #1f5fbf;
+  --entry: #1a4fa0; /* >= 4.5:1 on every cell background, incl. conflict and same-number */
   --sel: #ffe58a;
   --peer: #e8eef7;
   --same: #cfe0f7;
@@ -31,12 +31,12 @@
     --line-strong: #c9d2de;
     --cell: #1b222b;
     --given: #e6ebf2;
-    --entry: #7eb0ff;
-    --sel: #6b5a14;
+    --entry: #8fbaff;
+    --sel: #544608;
     --peer: #232c38;
     --same: #2b3e59;
     --conflict: #6b2a2a;
-    --hint: #1f5a2e;
+    --hint: #1a4a26;
     --btn: #2a3442;
     --btn-on: #7eb0ff;
     --btn-on-fg: #0b1220;
@@ -175,6 +175,7 @@ button, a, input, label { touch-action: manipulation; }
   background: var(--cell);
   color: var(--entry);
   font: inherit;
+  font-weight: 400; /* entered digits: normal weight; givens are bold, so it is not colour alone */
   font-size: 1.5rem;
   touch-action: pan-x pan-y;
   cursor: pointer;
