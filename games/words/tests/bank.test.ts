@@ -1,18 +1,72 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { answerOf, lastPlayedAt, loadBank, nextWord } from "../src/bank";
 import type { Attempt, WordId, WordsProgressV1 } from "../src/types";
 
 const root = path.resolve(import.meta.dirname, "..");
 const readJson = (p: string): unknown => JSON.parse(readFileSync(path.join(root, p), "utf8"));
-const answers = readJson("src/answers.json") as { id: string; word: string }[];
+type Entry = { id: string; word: string };
+const answers = readJson("src/answers.json") as Entry[];
 const guesses = readJson("src/guesses.json") as string[];
 const snapshot = readJson("tests/words.snapshot.json") as Record<string, string>;
 const bank = loadBank(answers, guesses);
 const FIVE = /^[a-z]{5}$/;
+
+const runner = String.raw`import runpy, sys, urllib.request
+def offline(*args, **kwargs):
+    raise RuntimeError("network disabled in test")
+urllib.request.urlopen = offline
+script, scowl_pin, enable_pin, scowl, enable = sys.argv[1:]
+g = runpy.run_path(script, run_name="generate")["main"].__globals__
+if scowl_pin != "-":
+    g["SCOWL_SHA256"], g["ENABLE_SHA256"] = scowl_pin, enable_pin
+g["main"]([scowl, enable])
+`;
+const packer = String.raw`import os, sys, tarfile
+with tarfile.open(sys.argv[2], "w:gz") as tar:
+    tar.add(sys.argv[1], arcname=os.path.basename(sys.argv[1]))
+`;
+
+const temps: string[] = [];
+afterEach(() => {
+  for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
+});
+
+const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
+const outputs = ["src/answers.json", "src/guesses.json", "tests/words.snapshot.json", "public/licenses.txt"];
+
+function fixture() {
+  const tmp = mkdtempSync(path.join(tmpdir(), "words-gen-"));
+  temps.push(tmp);
+  const words = path.join(tmp, "words");
+  mkdirSync(path.join(words, "scripts"), { recursive: true });
+  for (const f of ["generate.py", "deny.txt"]) cpSync(path.join(root, "scripts", f), path.join(words, "scripts", f));
+  const sources = path.join(tmp, "sources");
+  cpSync(path.join(root, "scripts", "fixtures"), sources, { recursive: true });
+  const tree = path.join(sources, "scowl-2020.12.07");
+  const scowl = path.join(tmp, "scowl.tar.gz");
+  const enable = path.join(sources, "enable1.txt");
+
+  const read = (f: string): string => readFileSync(path.join(words, f), "utf8");
+  const run = (overridePins = true) => {
+    const packed = spawnSync("python3", ["-c", packer, tree, scowl], { encoding: "utf8" });
+    expect(packed.status, packed.stderr).toBe(0);
+    const pins = overridePins ? [sha(scowl), sha(enable)] : ["-", "-"];
+    return spawnSync("python3", ["-B", "-c", runner, path.join(words, "scripts", "generate.py"), ...pins, scowl, enable], {
+      encoding: "utf8",
+    });
+  };
+  const generate = () => {
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    return outputs.map(read);
+  };
+  return { words, tree, scowl, enable, read, run, generate };
+}
 
 describe("words bank", () => {
   it("W1 word lists and licenses", () => {
@@ -25,6 +79,7 @@ describe("words bank", () => {
     for (const g of guesses) expect(g).toMatch(FIVE);
     const guessSet = new Set(guesses);
     for (const a of answers) expect(guessSet.has(a.word)).toBe(true);
+    expect(Object.fromEntries(answers.map((a) => [a.id, a.word]))).toEqual(snapshot);
     const words = new Set(answers.map((a) => a.word));
     const deny = readFileSync(path.join(root, "scripts/deny.txt"), "utf8").split(/\s+/).filter(Boolean);
     expect(deny.length).toBeGreaterThan(0);
@@ -42,64 +97,90 @@ describe("words bank", () => {
     expect(gen).toContain("scowl-2020.12.07");
     expect(gen).toContain("233d25a56b9ac8bef906916ccf091a976995cce0");
 
-    // Same committed inputs regenerate byte-identical output, twice.
-    const outputs = ["src/answers.json", "src/guesses.json", "tests/words.snapshot.json", "public/licenses.txt"];
-    const run = () => {
-      const tmp = mkdtempSync(path.join(tmpdir(), "words-gen-"));
-      cpSync(root, path.join(tmp, "words"), { recursive: true });
-      const r = spawnSync("python3", [path.join(tmp, "words/scripts/generate.py")], { encoding: "utf8" });
-      if (r.status !== 0) throw new Error(r.stderr);
-      expect(r.status, r.stderr).toBe(0);
-      const out = outputs.map((f) => readFileSync(path.join(tmp, "words", f), "utf8"));
-      rmSync(tmp, { recursive: true, force: true });
-      return out;
-    };
-    const a = run();
-    const b = run();
+    const first = fixture();
+    const a = first.generate();
+    const b = fixture().generate();
     expect(a).toEqual(b);
-    expect(a).toEqual(outputs.map((f) => readFileSync(path.join(root, f), "utf8")));
+    expect(first.generate()).toEqual(a);
+
+    const expected = ["apple", "color", "crane", "dress", "focus", "stone"];
+    const generated = JSON.parse(a[0]!) as Entry[];
+    expect(generated.map((e) => e.word).sort()).toEqual(expected);
+    expect(JSON.parse(a[1]!)).toEqual([...expected, "zebra"].sort());
+    expect(JSON.parse(a[2]!)).toEqual(Object.fromEntries(generated.map((e) => [e.id, e.word])));
+    expect(a[3]).toContain("Fixture SCOWL copyright notice.");
+    expect(a[3]).toContain("released into the Public Domain");
+
+    // The generator's own pins reject the fixtures, and a mismatch writes nothing.
+    const mismatch = fixture();
+    const r = mismatch.run(false);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("sha256 mismatch");
+    for (const f of outputs) expect(existsSync(path.join(mismatch.words, f))).toBe(false);
+
+    // A mismatched ENABLE file leaves existing output unchanged.
+    const enableRunner =
+      "import sys, urllib.request; sys.path.insert(0, sys.argv[1]); import generate; " +
+      "generate.SCOWL_SHA256 = sys.argv[2]; urllib.request.urlopen = None; generate.main(sys.argv[3:])";
+    const e = spawnSync(
+      "python3",
+      ["-B", "-c", enableRunner, path.join(first.words, "scripts"), sha(first.scowl), first.scowl, first.enable],
+      { encoding: "utf8" },
+    );
+    expect(e.status).toBe(1);
+    expect(e.stderr).toContain("sha256 mismatch for https://raw.githubusercontent.com/");
+    expect(outputs.map(first.read)).toEqual(a);
   });
 
   it("W2 word ids are append-only", () => {
-    answers.forEach((a, i) => expect(a.id).toBe(`W-${String(i + 1).padStart(4, "0")}`));
+    answers.forEach((a, i) => expect(a.id).toBe("W-" + String(i + 1).padStart(4, "0")));
     const words = answers.map((a) => a.word);
     expect(words).not.toEqual([...words].sort());
     expect(Object.keys(snapshot)).toHaveLength(answers.length);
-    for (const a of answers) expect(snapshot[a.id]).toBe(a.word);
-    for (const [id, w] of Object.entries(snapshot)) expect(answers.find((a) => a.id === id)?.word).toBe(w);
+    expect(Object.fromEntries(answers.map((a) => [a.id, a.word]))).toEqual(snapshot);
 
-    // Regenerating keeps existing ids and appends new words after the last id.
-    const tmp = mkdtempSync(path.join(tmpdir(), "words-append-"));
-    const copy = path.join(tmp, "words");
-    cpSync(root, copy, { recursive: true });
-    const short = answers.slice(0, answers.length - 3);
-    writeFileSync(path.join(copy, "src/answers.json"), JSON.stringify(short));
-    writeFileSync(
-      path.join(copy, "tests/words.snapshot.json"),
-      JSON.stringify(Object.fromEntries(short.map((a) => [a.id, a.word]))),
-    );
-    const r = spawnSync("python3", [path.join(copy, "scripts/generate.py")], { encoding: "utf8" });
-    expect(r.status, r.stderr).toBe(0);
-    {
-      expect(r.status, r.stderr).toBe(0);
-      const after = JSON.parse(readFileSync(path.join(copy, "src/answers.json"), "utf8")) as typeof answers;
-      expect(after.slice(0, short.length)).toEqual(short);
-      expect(after).toHaveLength(answers.length);
-      expect(new Set(after.map((a) => a.word))).toEqual(new Set(words));
-      const snapAfter = JSON.parse(readFileSync(path.join(copy, "tests/words.snapshot.json"), "utf8")) as Record<string, string>;
-      for (const a of short) expect(snapAfter[a.id]).toBe(a.word);
+    const f = fixture();
+    f.generate();
+    const before = JSON.parse(f.read("src/answers.json")) as Entry[];
+    const snapBefore = f.read("tests/words.snapshot.json");
 
-      // A changed snapshot word is a violation.
-      writeFileSync(path.join(copy, "src/answers.json"), JSON.stringify(short));
-      writeFileSync(
-        path.join(copy, "tests/words.snapshot.json"),
-        JSON.stringify({ ...Object.fromEntries(short.map((a) => [a.id, a.word])), "W-0001": "zzzzz" }),
-      );
-      const bad = spawnSync("python3", [path.join(copy, "scripts/generate.py")], { encoding: "utf8" });
-      expect(bad.status).not.toBe(0);
+    // A later run: add new words, deny one existing answer, drop another from the source.
+    appendFileSync(path.join(f.words, "scripts", "deny.txt"), "apple\nzebra\n");
+    const src = path.join(f.tree, "final", "english-words.20");
+    writeFileSync(src, readFileSync(src, "utf8").replace("crane\n", "") + "zebra\nplane\nmusic\n");
+    appendFileSync(path.join(f.tree, "final", "american-words.50"), "lemon\n");
+
+    f.generate();
+    const after = JSON.parse(f.read("src/answers.json")) as Entry[];
+    expect(after.slice(0, before.length)).toEqual(before);
+    const added = after.slice(before.length);
+    expect(added.map((e) => e.word).sort()).toEqual(["lemon", "music", "plane"]);
+    expect(added.map((e) => e.id)).toEqual(added.map((_, i) => "W-" + String(before.length + i + 1).padStart(4, "0")));
+
+    const snapAfterText = f.read("tests/words.snapshot.json");
+    expect(snapAfterText.startsWith(snapBefore.slice(0, -1) + ",")).toBe(true);
+    expect(Object.entries(JSON.parse(snapAfterText) as Record<string, string>)).toEqual(after.map((e) => [e.id, e.word]));
+    expect(JSON.parse(f.read("src/guesses.json"))).toEqual([...new Set([...after.map((e) => e.word), "zebra"])].sort());
+
+    // New answers are sorted and shuffled with the same seed, independent of source order.
+    const g = fixture();
+    g.generate();
+    appendFileSync(path.join(g.tree, "final", "english-words.20"), "lemon\nmusic\nplane\n");
+    g.generate();
+    expect((JSON.parse(g.read("src/answers.json")) as Entry[]).slice(before.length)).toEqual(added);
+
+    // A changed or removed answer is reported and nothing is written.
+    for (const broken of [
+      after.map((e, i) => (i === 0 ? { ...e, word: "zzzzz" } : e)),
+      after.slice(0, -1),
+    ]) {
+      writeFileSync(path.join(f.words, "src", "answers.json"), JSON.stringify(broken));
+      const state = outputs.map(f.read);
+      const bad = f.run();
+      expect(bad.status).toBe(1);
       expect(bad.stderr).toContain("snapshot violation");
+      expect(outputs.map(f.read)).toEqual(state);
     }
-    rmSync(tmp, { recursive: true, force: true });
   });
 
   it("W3 parse word ids", () => {
