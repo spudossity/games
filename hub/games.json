@@ -5,5 +5,12 @@
     "path": "/games/sudoku/",
     "icon": "/games/sudoku/icon.svg",
     "description": "Classic number puzzle with logical hints."
+  },
+  {
+    "id": "words",
+    "name": "Words",
+    "path": "/games/words/",
+    "icon": "/games/words/icon.svg",
+    "description": "Guess the five-letter word in six tries."
   }
 ]
