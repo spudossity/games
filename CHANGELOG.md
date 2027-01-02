@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/spudossity/games/compare/v0.4.1...v0.5.0) (2027-01-02)
+
+
+### Features
+
+* **sudoku:** make given digits visually distinct from entered digits ([#55](https://github.com/spudossity/games/issues/55)) ([f7bc7d8](https://github.com/spudossity/games/commit/f7bc7d8d1580bb054d4a158abcc604715f7ebb05)), refs [#54](https://github.com/spudossity/games/issues/54)
+
 ## [0.4.1](https://github.com/spudossity/games/compare/v0.4.0...v0.4.1) (2027-01-02)
 
 
