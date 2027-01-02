@@ -536,7 +536,9 @@ export function mount(root: HTMLElement): void {
 
     function enter(d: Digit): void {
       if (selected === null || done) return;
-      dispatch({ type: notesMode ? "note" : "digit", cell: selected, digit: d });
+      // Notes don't apply to a filled cell, so a digit there replaces the value even in Notes mode.
+      const filled = state.cells[selected]!.value !== null;
+      dispatch({ type: notesMode && !filled ? "note" : "digit", cell: selected, digit: d });
       updateBoard();
     }
     function erase(): void {

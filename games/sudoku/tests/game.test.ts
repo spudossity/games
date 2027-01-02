@@ -176,6 +176,55 @@ describe("hints", () => {
   });
 });
 
+describe("editing a filled cell without undo (#51)", () => {
+  const other = (i: number) => ((session.solution[i]! % 9) + 1) as Digit;
+  const [a, b, c] = emptyCells(session) as [number, number, number];
+  const filled = () =>
+    run(session, fresh(), { type: "digit", cell: ci(a), digit: 1 }, { type: "digit", cell: ci(b), digit: 2 }, { type: "digit", cell: ci(c), digit: 3 });
+
+  it("S1 overwrites A with a new digit and leaves B and C unchanged", () => {
+    const s = run(session, filled(), { type: "digit", cell: ci(a), digit: 7 });
+    expect([s.cells[a]!.value, s.cells[b]!.value, s.cells[c]!.value]).toEqual([7, 2, 3]);
+  });
+
+  it("S2 overwrites a cell that a hint filled", () => {
+    let s = fresh();
+    for (let n = 0; n < 60 && !s.cells.some((x) => x.value !== null); n++) s = reduce(session, s, { type: "hint" });
+    const cell = s.cells.findIndex((x) => x.value !== null);
+    expect(cell).toBeGreaterThanOrEqual(0);
+    s = run(session, s, { type: "digit", cell: ci(cell), digit: other(cell) });
+    expect(s.cells[cell]!.value).toBe(other(cell));
+  });
+
+  it("S3 erase clears a filled cell; note on a filled cell stays a no-op (the UI sends digit instead)", () => {
+    const s = filled();
+    expect(reduce(session, s, { type: "note", cell: ci(a), digit: 5 })).toBe(s);
+    expect(run(session, s, { type: "erase", cell: ci(a) }).cells[a]).toEqual({ value: null, notes: 0 });
+  });
+
+  it("S4 a given cannot be overwritten", () => {
+    const st = fresh();
+    expect(reduce(session, st, { type: "digit", cell: ci(given), digit: other(given) })).toBe(st);
+  });
+
+  it("S5 undo reverts only the overwrite, redo reapplies it", () => {
+    let s = run(session, filled(), { type: "digit", cell: ci(a), digit: 7 });
+    s = run(session, s, { type: "undo" });
+    expect([s.cells[a]!.value, s.cells[b]!.value, s.cells[c]!.value]).toEqual([1, 2, 3]);
+    s = run(session, s, { type: "redo" });
+    expect(s.cells[a]!.value).toBe(7);
+  });
+
+  it("S6 conflicts follow the overwrite immediately", () => {
+    const peer = emptyCells(session).find((i) => i !== a && Math.floor(i / 9) === Math.floor(a / 9))!;
+    let s = run(session, fresh(), { type: "digit", cell: ci(a), digit: 1 }, { type: "digit", cell: ci(peer), digit: 1 });
+    expect(conflictCells(boardGrid(session.givens, s)).has(a)).toBe(true);
+    const clear = session.solution[a]!; // the solution digit can't clash with a given or the solved peers
+    s = run(session, s, { type: "digit", cell: ci(a), digit: clear });
+    expect(conflictCells(boardGrid(session.givens, s)).has(a)).toBe(false);
+  });
+});
+
 describe("solution is computed at open, once", () => {
   it("openPuzzle returns a solution consistent with the givens", () => {
     for (let i = 0; i < 81; i++) {
