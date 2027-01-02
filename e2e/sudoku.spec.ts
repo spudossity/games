@@ -383,7 +383,7 @@ test("AC1 offline: every level, every picker page, and first/middle/last puzzle 
   const failed: string[] = [];
   page.on("requestfailed", (r) => failed.push(r.url()));
   await page.goto("/games/sudoku/");
-  await expect(page.locator(".level")).toHaveCount(5);
+  await expect(page.locator(".level")).toHaveCount(7);
 
   for (const level of LEVELS) {
     await page.locator(`.level[data-level="${level}"]`).click();

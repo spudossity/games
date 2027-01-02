@@ -137,6 +137,40 @@ describe("AC26 unknown, newer or corrupt records", () => {
   });
 });
 
+describe("small-grid saved games are validated by shape", () => {
+  const rec = (puzzleId: string, cells: unknown[], past: unknown[] = []) =>
+    migrateSudokuPuzzle({
+      schemaVersion: 1,
+      state: { puzzleId, cells, past, future: [] },
+      completed: false,
+      updatedAt: "2027-01-01T00:00:00.000Z",
+    });
+  const empty = { value: null, notes: 0 };
+  const fill = (n: number) => Array.from({ length: n }, () => empty);
+
+  it("accepts size² cells for T, S and 9×9 ids and rejects other lengths", () => {
+    expect(rec("T-0001", fill(16)).kind).toBe("ok");
+    expect(rec("S-0001", fill(36)).kind).toBe("ok");
+    expect(rec("B-0001", fill(81)).kind).toBe("ok");
+    expect(rec("T-0001", fill(81)).kind).toBe("read-only");
+    expect(rec("S-0001", fill(16)).kind).toBe("read-only");
+    expect(rec("B-0001", fill(36)).kind).toBe("read-only");
+  });
+
+  it("rejects digits, notes and move indexes outside the shape", () => {
+    const cells = (c: unknown) => [c, ...fill(15)];
+    expect(rec("T-0001", cells({ value: 4, notes: 0 })).kind).toBe("ok");
+    expect(rec("T-0001", cells({ value: 5, notes: 0 })).kind).toBe("read-only");
+    expect(rec("T-0001", cells({ value: null, notes: 15 })).kind).toBe("ok");
+    expect(rec("T-0001", cells({ value: null, notes: 16 })).kind).toBe("read-only");
+    const move = (cell: number) => [[{ cell, before: empty, after: { value: 1, notes: 0 } }]];
+    expect(rec("T-0001", fill(16), move(15)).kind).toBe("ok");
+    expect(rec("T-0001", fill(16), move(16)).kind).toBe("read-only");
+    expect(rec("S-0001", fill(36), move(35)).kind).toBe("ok");
+    expect(rec("S-0001", fill(36), move(36)).kind).toBe("read-only");
+  });
+});
+
 describe("saving", () => {
   it("round-trips a record", () => {
     const st = new MemoryStorage();
