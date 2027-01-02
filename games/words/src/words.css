@@ -39,7 +39,7 @@ button { padding: 0 1rem; touch-action: manipulation; }
 .id { font-weight: 700; margin: 0.25rem 0; }
 
 .grid { display: grid; gap: 5px; justify-content: center; }
-.row { display: grid; grid-template-columns: repeat(5, minmax(0, 72px)); gap: 5px; justify-content: center; }
+.row { display: grid; grid-template-columns: repeat(5, var(--t, 72px)); gap: 5px; justify-content: center; }
 .tile {
   position: relative;
   aspect-ratio: 1;
@@ -54,7 +54,17 @@ button { padding: 0 1rem; touch-action: manipulation; }
 .sym { display: none; position: absolute; top: 2px; right: 4px; font-size: 0.875rem; }
 html[data-colorblind] .sym { display: block; }
 
-.kb { margin-top: 0.75rem; display: grid; gap: 4px; }
+/* Play screen: header, board and keyboard stack inside 100dvh; the board takes what is left. */
+body:has(#keyboard) { height: 100dvh; display: flex; flex-direction: column; }
+body:has(#keyboard) #app { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+#view:has(#keyboard) { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#view:has(#keyboard) .id { margin: 0; }
+#view:has(#keyboard) .grid { flex: 1 1 0; min-height: 0; container-type: size; align-content: center; }
+#view:has(#keyboard) .grid .row { --t: min(72px, calc((100cqw - 20px) / 5), calc((100cqh - 25px) / 6)); }
+#view:has(#keyboard) .kb { flex: none; }
+body:has(#keyboard) #footer { flex: none; width: 100%; margin-top: 0.25rem; }
+
+.kb { margin-top: 0.5rem; display: grid; gap: 4px; }
 .krow { display: flex; justify-content: center; gap: 4px; }
 .key {
   flex: 0 0 calc((100% - 36px) / 10);
