@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/spudossity/games/compare/v0.2.2...v0.3.0) (2027-01-02)
+
+
+### Features
+
+* **sudoku:** generate Tiny 4x4 and Small 6x6 puzzle banks ([#36](https://github.com/spudossity/games/issues/36)) ([39c511d](https://github.com/spudossity/games/commit/39c511d7ef5b80b5e23de371e6db4443bad6570a)), refs [#32](https://github.com/spudossity/games/issues/32)
+* **sudoku:** Shape type and size-generic solver, grader and bank loader ([#34](https://github.com/spudossity/games/issues/34)) ([0499376](https://github.com/spudossity/games/commit/0499376e8723e83d0547c2acbbdff428fa7f57e2)), refs [#31](https://github.com/spudossity/games/issues/31)
+* **sudoku:** Tiny and Small grids in board, pad, picker, hub and progress ([#37](https://github.com/spudossity/games/issues/37)) ([10d20de](https://github.com/spudossity/games/commit/10d20deb5d5ccc212bd1e39e31c40840a780b132)), refs [#33](https://github.com/spudossity/games/issues/33)
+
 ## [0.2.2](https://github.com/spudossity/games/compare/v0.2.1...v0.2.2) (2027-01-01)
 
 
