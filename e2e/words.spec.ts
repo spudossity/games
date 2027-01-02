@@ -313,7 +313,7 @@ async function layout(type: BrowserType, width: number, testInfo: { annotations:
     testInfo.annotations.push({ type: "skipped", description: `${type.name()} is not installed` });
     return;
   }
-  const page = await browser.newPage({ viewport: { width, height: 800 }, baseURL: B });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, baseURL: B });
   try {
     await open(page, W1);
     const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
