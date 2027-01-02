@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/spudossity/games/compare/v0.3.1...v0.4.0) (2027-01-02)
+
+
+### Features
+
+* **words:** add Words game with offline play and replays ([#47](https://github.com/spudossity/games/issues/47)) ([88ddf35](https://github.com/spudossity/games/commit/88ddf3530ec6182fbdf9500f3d0aa2a8e0aa0ac7))
+
 ## [0.3.1](https://github.com/spudossity/games/compare/v0.3.0...v0.3.1) (2027-01-02)
 
 
