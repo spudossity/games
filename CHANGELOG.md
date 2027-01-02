@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/spudossity/games/compare/v0.4.0...v0.4.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **words:** keep the on-screen keyboard in view on phones ([#52](https://github.com/spudossity/games/issues/52)) ([5ffba2f](https://github.com/spudossity/games/commit/5ffba2fbdfa42af46a84fa523cce2d9449101ddf))
+
 ## [0.4.0](https://github.com/spudossity/games/compare/v0.3.1...v0.4.0) (2027-01-02)
 
 
