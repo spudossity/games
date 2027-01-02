@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { applyStep, computeCandidates, explain, grade, initialState, nextStep, TECHNIQUE_ORDER, type LogicState } from "../src/logic";
-import { solve } from "../src/search";
-import { parseGivenString, parseGrid, type Cells, type Digit, type Grid, type Notes, type Technique } from "../src/types";
+import {
+  applyStep,
+  computeCandidates,
+  explain,
+  grade,
+  initialState,
+  nextStep,
+  TECHNIQUE_ORDER,
+  trace,
+  type LogicState,
+} from "../src/logic";
+import { countSolutions, solve } from "../src/search";
+import {
+  SHAPES,
+  parseGivenString,
+  parseGrid,
+  type Cells,
+  type Digit,
+  type Grid,
+  type Notes,
+  type Shape,
+  type Technique,
+} from "../src/types";
+import { unitsFor } from "../src/units";
 
 const givens = (s: string) => parseGivenString(s)!;
 const bit = (d: number) => 1 << (d - 1);
@@ -273,5 +294,106 @@ describe("grade and nextStep share one trace", () => {
     expect(s.grid.every((d) => d !== null)).toBe(true);
     expect(s.grid.join("")).toBe(solve(parseGrid(p)!)!.join(""));
     expect([...used].sort()).toEqual([...graded.techniques].sort());
+  });
+});
+
+// ---- Small-grid addendum, row r1 ----
+
+const TINY = SHAPES.tiny;
+const SMALL = SHAPES.small;
+const TINY_SOLUTION = "1234341221434321";
+const TINY_PUZZLE = "1200001220030320"; // 8 givens, every step a single
+const SMALL_SOLUTION = "123456456123231564564231312645645312";
+const grid = (s: string, shape: Shape) => parseGrid(s, shape)!;
+
+/** Carves a 6×6 puzzle from SMALL_SOLUTION in a fixed order, keeping one solution and singles-only solvability. */
+function carveSmall(target: number): string {
+  const cells = SMALL_SOLUTION.split("");
+  const order = Array.from({ length: 36 }, (_, i) => (i * 7 + 3) % 36);
+  let givenCount = 36;
+  for (const i of order) {
+    if (givenCount <= target) break;
+    const keep = cells[i]!;
+    cells[i] = "0";
+    const g = grid(cells.join(""), SMALL);
+    if (countSolutions(g, SMALL) === 1 && trace(g, SMALL).solved) givenCount--;
+    else cells[i] = keep;
+  }
+  return cells.join("");
+}
+
+describe("small grids", () => {
+  it("AC49 solver and grader handle 4x4 and 6x6", () => {
+    // 4×4: unique solution, graded tiny, singles only.
+    const tiny = grid(TINY_PUZZLE, TINY);
+    expect(countSolutions(tiny, TINY)).toBe(1);
+    expect(solve(tiny, TINY)!.join("")).toBe(TINY_SOLUTION);
+    const gt = grade({ givens: parseGivenString(TINY_PUZZLE, TINY)! }, TINY);
+    expect(gt).toMatchObject({ kind: "graded", level: "tiny" });
+    for (const t of (gt as unknown as { techniques: Technique[] }).techniques) {
+      expect(["naked-single", "hidden-single"]).toContain(t);
+    }
+    // 4×4: conflicting givens (two 1s in a row) have no solution; an empty grid has many.
+    const conflict = "1100000000000000";
+    expect(countSolutions(grid(conflict, TINY), TINY)).toBe(0);
+    expect(solve(grid(conflict, TINY), TINY)).toBeNull();
+    expect(grade({ givens: parseGivenString(conflict, TINY)! }, TINY)).toEqual({ kind: "unsolved" });
+    const empty4 = "0".repeat(16);
+    expect(countSolutions(grid(empty4, TINY), TINY)).toBe(2);
+    expect(solve(grid(empty4, TINY), TINY)).toBeNull();
+    expect(grade({ givens: parseGivenString(empty4, TINY)! }, TINY)).toEqual({ kind: "unsolved" });
+    // Unique and singles-solvable, but 16 givens is outside the 8–10 band.
+    expect(countSolutions(grid(TINY_SOLUTION, TINY), TINY)).toBe(1);
+    expect(grade({ givens: parseGivenString(TINY_SOLUTION, TINY)! }, TINY)).toEqual({ kind: "unsolved" });
+    // Digits above the size are not accepted as givens.
+    expect(parseGivenString("5" + "0".repeat(15), TINY)).toBeNull();
+
+    // 6×6 with 2×3 boxes.
+    const solved = grid(SMALL_SOLUTION, SMALL);
+    expect(countSolutions(solved, SMALL)).toBe(1);
+    expect(solve(solved, SMALL)!.join("")).toBe(SMALL_SOLUTION);
+    const puzzle = carveSmall(20);
+    const n = puzzle.replace(/0/g, "").length;
+    expect(n).toBeGreaterThanOrEqual(18);
+    expect(n).toBeLessThanOrEqual(22);
+    expect(solve(grid(puzzle, SMALL), SMALL)!.join("")).toBe(SMALL_SOLUTION);
+    expect(grade({ givens: parseGivenString(puzzle, SMALL)! }, SMALL)).toMatchObject({ kind: "graded", level: "small" });
+    // Outside the band (full grid), conflicting, and multiple-solution 6×6 grids.
+    expect(grade({ givens: parseGivenString(SMALL_SOLUTION, SMALL)! }, SMALL)).toEqual({ kind: "unsolved" });
+    const conflict6 = "12" + "0".repeat(11) + "2" + "0".repeat(22); // two 2s in column 1 (cells 1 and 13)
+    expect(countSolutions(grid(conflict6, SMALL), SMALL)).toBe(0);
+    expect(grade({ givens: parseGivenString(conflict6, SMALL)! }, SMALL)).toEqual({ kind: "unsolved" });
+    expect(countSolutions(grid("0".repeat(36), SMALL), SMALL)).toBe(2);
+    expect(grade({ givens: parseGivenString("0".repeat(36), SMALL)! }, SMALL)).toEqual({ kind: "unsolved" });
+    // Box shape matters: in a 2×3 box, cells 0 and 13 (row 2, col 1) are not peers; 0 and 8 (row 1, col 2) are.
+    const peers = unitsFor(SMALL).peers;
+    expect(peers[0]).toContain(8);
+    expect(peers[0]).not.toContain(13);
+    expect(peers[0]!.length).toBe(5 + 5 + 2); // row, column, and the 2 box cells outside both
+    expect(unitsFor(TINY).peers[0]!.length).toBe(3 + 3 + 1);
+  });
+
+  it("AC55 existing 9x9 behavior is unchanged", () => {
+    // An omitted Shape is the 9×9 shape, and passing it explicitly gives identical results.
+    for (const key of ["beginner", "beginnerNaked", "easy", "mediumPair", "mediumPointing", "mediumHiddenPair"] as const) {
+      const p = P[key];
+      expect(grade({ givens: givens(p) }, SHAPES.beginner)).toEqual(grade({ givens: givens(p) }));
+      expect(solve(parseGrid(p)!, SHAPES.beginner)!.join("")).toBe(solve(parseGrid(p)!)!.join(""));
+      expect(countSolutions(parseGrid(p)!, SHAPES.beginner)).toBe(1);
+      expect(computeCandidates(parseGrid(p)!, SHAPES.beginner)).toEqual(computeCandidates(parseGrid(p)!));
+    }
+    expect(grade({ givens: givens(P.beginner) })).toMatchObject({ kind: "graded", level: "beginner" });
+    expect(grade({ givens: givens(P.easy) })).toMatchObject({ kind: "graded", level: "easy" });
+    expect(grade({ givens: givens(P.mediumPair) })).toMatchObject({ kind: "graded", level: "medium" });
+    // 9×9 geometry: 20 peers per cell, 27 units, 3×3 boxes.
+    const u = unitsFor();
+    expect(u.peers.every((p) => p.length === 20)).toBe(true);
+    expect(u.all.length).toBe(27);
+    expect(u.boxOf(40)).toBe(4);
+    expect(SHAPES.expert).toEqual({ size: 9, boxRows: 3, boxCols: 3 });
+    // 9×9 givens still accept only 0..9 over 81 characters.
+    expect(parseGivenString("0".repeat(81))).not.toBeNull();
+    expect(parseGivenString("0".repeat(80))).toBeNull();
+    expect(parseGivenString("0".repeat(80) + "a")).toBeNull();
   });
 });
