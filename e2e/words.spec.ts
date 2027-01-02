@@ -313,7 +313,7 @@ async function layout(type: BrowserType, width: number, testInfo: { annotations:
     testInfo.annotations.push({ type: "skipped", description: `${type.name()} is not installed` });
     return;
   }
-  const page = await browser.newPage({ viewport: { width, height: 800 }, baseURL: B });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, baseURL: B });
   try {
     await open(page, W1);
     const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -616,3 +616,73 @@ test("W29 progress survives app update", async ({ page, context, request }) => {
   await expect(page.locator("#version")).toHaveText("Version 2.0.0");
   await verify();
 });
+
+// K1-K3: the keyboard stays in view, the page does not scroll, and the 30 tiles stay square and visible.
+const VIEWPORTS = [
+  { name: "390x664", width: 390, height: 664, min: 0 },
+  { name: "320x568", width: 320, height: 568, min: 28 },
+  { name: "375x667", width: 375, height: 667, min: 0 },
+  { name: "430x932", width: 430, height: 932, min: 0 },
+  { name: "1280x800", width: 1280, height: 800, min: 0 },
+];
+for (const [name, type] of [["Chromium", chromium], ["WebKit", webkit]] as const) {
+  for (const vp of VIEWPORTS) {
+    for (const banner of [false, true]) {
+      test(`W30 keyboard and board fit the viewport (${name} ${vp.name}${banner ? " with update banner" : ""})`, async ({}, testInfo) => {
+        let browser;
+        try {
+          browser = await type.launch();
+        } catch (err) {
+          if (!/Executable doesn't exist/.test(String(err))) throw err;
+          testInfo.annotations.push({ type: "skipped", description: `${type.name()} is not installed` });
+          return;
+        }
+        const page = await browser.newPage({ viewport: { width: vp.width, height: vp.height }, baseURL: B });
+        try {
+          await open(page, W1);
+          if (banner) {
+            // Same reservation hub/src/pwa.ts makes for the real banner.
+            await page.evaluate(() => {
+              const b = document.createElement("button");
+              b.id = "update-prompt";
+              b.textContent = "Update ready, tap to refresh";
+              b.style.cssText = "position:fixed;top:0;left:0;right:0;min-height:44px;z-index:9";
+              document.body.append(b);
+              document.documentElement.style.setProperty("--update-banner-h", `calc(0.5rem + ${b.offsetHeight}px + 0.25rem)`);
+            });
+          }
+          const measure = async () => {
+            await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+            const m = await page.evaluate(() => {
+              const de = document.documentElement;
+              const kb = document.querySelector("#keyboard")!.getBoundingClientRect();
+              const tiles = [...document.querySelectorAll("#grid .tile")].map((t) => {
+                const r = t.getBoundingClientRect();
+                return { w: r.width, h: r.height, top: r.top, left: r.left, right: r.right, bottom: r.bottom };
+              });
+              return { kbBottom: kb.bottom, kbTop: kb.top, ih: window.innerHeight, iw: window.innerWidth, sh: de.scrollHeight, sw: de.scrollWidth, tiles };
+            });
+            expect(m.kbBottom).toBeLessThanOrEqual(m.ih);
+            expect(m.sh).toBeLessThanOrEqual(m.ih);
+            expect(m.sw).toBeLessThanOrEqual(m.iw);
+            expect(m.tiles).toHaveLength(30);
+            for (const t of m.tiles) {
+              expect(Math.abs(t.w - t.h)).toBeLessThan(0.5);
+              expect(t.w).toBeGreaterThanOrEqual(vp.min);
+              expect(t.top).toBeGreaterThanOrEqual(0);
+              expect(t.left).toBeGreaterThanOrEqual(0);
+              expect(t.right).toBeLessThanOrEqual(m.iw);
+              expect(t.bottom).toBeLessThanOrEqual(m.kbTop + 0.5);
+            }
+          };
+          await measure();
+          for (const g of wrongs(W1, 5)) await guess(page, g);
+          await page.keyboard.type(wrongs(W1, 1, 5)[0]!); // sixth row filled, not submitted
+          await measure();
+        } finally {
+          await browser.close();
+        }
+      });
+    }
+  }
+}
