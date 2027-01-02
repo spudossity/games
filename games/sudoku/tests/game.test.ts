@@ -193,6 +193,17 @@ describe("puzzle ids", () => {
     }
   });
 
+  it("AC44 small-grid ids parse strictly", () => {
+    expect(parsePuzzleId("T-0001")).toBe("T-0001");
+    expect(parsePuzzleId(" s-1000 ")).toBe("S-1000");
+    expect(parsePuzzleId("T-0500")).toBe("T-0500");
+    for (const bad of ["T-0501", "T-0000", "S-1001", "S-0000", "T-1", "TS-0001", "T0001", "T-0001x", "t-00001", "Q-0001"]) {
+      expect(parsePuzzleId(bad)).toBeNull();
+    }
+    expect(BY_LEVEL.tiny).toHaveLength(500);
+    expect(BY_LEVEL.small).toHaveLength(1000);
+  });
+
   it("the same id always gives identical givens", () => {
     expect(getPuzzle("M-0421" as PuzzleId).givens).toBe(BANK.find((p) => p.id === "M-0421")!.givens);
     expect(openPuzzle(getPuzzle("M-0421" as PuzzleId)).puzzle.givens).toBe(getPuzzle("M-0421" as PuzzleId).givens);
@@ -208,12 +219,12 @@ describe("puzzle ids", () => {
     try {
       for (const p of BANK) {
         const s = openPuzzle(p);
-        expect(s.solution).toHaveLength(81);
+        expect(s.solution).toHaveLength(p.givens.length);
       }
     } finally {
       globalThis.fetch = realFetch;
     }
     expect(calls).toBe(0);
-    expect(BANK).toHaveLength(5000);
+    expect(BANK).toHaveLength(6500);
   });
 });

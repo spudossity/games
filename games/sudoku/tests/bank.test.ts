@@ -3,8 +3,9 @@ import bankJson from "../src/puzzles.json";
 import snapshotJson from "../puzzles/bank.snapshot.json";
 import { countSolutions } from "../src/search";
 import { grade } from "../src/logic";
-import { gridFromGivens, parseGivenString, parseLevel, parsePuzzleIdFormat } from "../src/types";
-import type { Level } from "../src/types";
+import { createHash } from "node:crypto";
+import { SHAPES, gridFromGivens, parseGivenString, parseLevel, parsePuzzleIdFormat } from "../src/types";
+import type { GivenString, Level } from "../src/types";
 
 interface Rec {
   id: string;
@@ -12,7 +13,11 @@ interface Rec {
   givens: string;
   techniques: string[];
 }
-const bank = bankJson as Rec[];
+const allBank = bankJson as Rec[];
+const isSmall = (p: Rec) => p.level === "tiny" || p.level === "small";
+// The original 9×9 bank; Tiny and Small entries are appended after it and tested separately below.
+const bank = allBank.filter((p) => !isSmall(p));
+const smallBank = allBank.filter(isSmall);
 const LEVELS: Level[] = ["beginner", "easy", "medium", "hard", "expert"];
 
 // Pure checks, shared with the negative tests below.
@@ -67,39 +72,41 @@ describe("puzzle ids", () => {
 describe("append-only guard", () => {
   it("append-only: snapshot ids keep their level and givens", () => {
     expect(Object.keys(snapshot).length).toBeGreaterThanOrEqual(5000);
-    expect(appendOnlyViolations(snapshot, bank)).toEqual([]);
+    expect(appendOnlyViolations(snapshot, allBank)).toEqual([]);
   });
 
   it("append-only: new ids are allowed", () => {
     const extra = { id: "B-9999", level: "beginner", givens: "1".repeat(81) };
-    expect(appendOnlyViolations(snapshot, [...bank, extra])).toEqual([]);
+    expect(appendOnlyViolations(snapshot, [...allBank, extra])).toEqual([]);
   });
 
   it("append-only: missing snapshot id fails", () => {
-    expect(appendOnlyViolations(snapshot, bank.slice(1))).toEqual([`${bank[0]!.id}: missing`]);
+    expect(appendOnlyViolations(snapshot, allBank.slice(1))).toEqual([`${allBank[0]!.id}: missing`]);
   });
 
   it("append-only: changed level fails", () => {
-    const changed = bank.map((p, i) => (i === 0 ? { ...p, level: "expert" } : p));
-    expect(appendOnlyViolations(snapshot, changed)).toEqual([`${bank[0]!.id}: level changed`]);
+    const changed = allBank.map((p, i) => (i === 0 ? { ...p, level: "expert" } : p));
+    expect(appendOnlyViolations(snapshot, changed)).toEqual([`${allBank[0]!.id}: level changed`]);
   });
 
   it("append-only: changed givens fail", () => {
-    const changed = bank.map((p, i) => (i === 0 ? { ...p, givens: "0".repeat(81) } : p));
-    expect(appendOnlyViolations(snapshot, changed)).toEqual([`${bank[0]!.id}: givens changed`]);
+    const changed = allBank.map((p, i) => (i === 0 ? { ...p, givens: "0".repeat(81) } : p));
+    expect(appendOnlyViolations(snapshot, changed)).toEqual([`${allBank[0]!.id}: givens changed`]);
   });
 });
 
 describe("puzzle bank", () => {
-  it("bank shape: 5,000 puzzles with only id, level, givens, techniques", () => {
+  it("bank shape: 5,000 9×9 puzzles plus 1,500 small-grid puzzles, with only id, level, givens, techniques", () => {
     expect(bank).toHaveLength(5000);
-    for (const p of bank) {
+    expect(allBank).toHaveLength(6500);
+    for (const p of allBank) {
       expect(Object.keys(p).sort()).toEqual(["givens", "id", "level", "techniques"]);
       expect(parsePuzzleIdFormat(p.id)).not.toBeNull();
-      expect(parseLevel(p.level)).not.toBeNull();
-      expect(parseGivenString(p.givens)).not.toBeNull();
+      const level = parseLevel(p.level);
+      expect(level).not.toBeNull();
+      expect(parseGivenString(p.givens, SHAPES[level!])).not.toBeNull();
     }
-    expect(new Set(bank.map((p) => p.id)).size).toBe(bank.length);
+    expect(new Set(allBank.map((p) => p.id)).size).toBe(allBank.length);
   });
 
   it("AC4: every puzzle has exactly one solution", () => {
@@ -133,6 +140,57 @@ describe("puzzle bank", () => {
       expect(p.givens).toMatch(/^[0-9]{81}$/);
       expect(p.givens).toContain("0"); // a fully filled grid would be a solution
     }
+  });
+
+  it("AC45 original bank and snapshot are unchanged", () => {
+    // The original 5,000 entries, serialized in bank order, are pinned; the snapshot holds every old id.
+    const original = allBank.slice(0, 5000);
+    expect(original.every((p) => !isSmall(p))).toBe(true);
+    const sha = createHash("sha256").update(JSON.stringify(original)).digest("hex");
+    expect(sha).toBe("c00a23e92ae525192afc9c92956f74aaa1c3dbc094daaf7443f2a422e9af5f6b");
+    for (const p of original) expect(snapshot[p.id], p.id).toEqual({ level: p.level, givens: p.givens });
+    expect(appendOnlyViolations(snapshot, allBank)).toEqual([]);
+  });
+
+  it("AC46 small-grid puzzles have one solution", () => {
+    for (const level of ["tiny", "small"] as const) {
+      const entries = smallBank.filter((p) => p.level === level);
+      expect(entries).toHaveLength(level === "tiny" ? 500 : 1000);
+      const shape = SHAPES[level];
+      const bad = entries.filter((p) => {
+        const g = parseGivenString(p.givens, shape);
+        return g === null || countSolutions(gridFromGivens(g), shape) !== 1;
+      });
+      expect(bad).toEqual([]);
+    }
+    expect(duplicateGivens(smallBank)).toEqual([]);
+  });
+
+  it("AC47 small-grid givens are within the band", () => {
+    const band = { tiny: [8, 10, 16], small: [18, 22, 36] } as const;
+    for (const p of smallBank) {
+      const [min, max, len] = band[p.level as "tiny" | "small"];
+      expect(p.id[0]).toBe(p.level === "tiny" ? "T" : "S");
+      expect(p.givens, p.id).toHaveLength(len);
+      expect(parseGivenString(p.givens, SHAPES[p.level as Level]), p.id).not.toBeNull();
+      const n = [...p.givens].filter((ch) => ch !== "0").length;
+      expect(n, p.id).toBeGreaterThanOrEqual(min);
+      expect(n, p.id).toBeLessThanOrEqual(max);
+    }
+  });
+
+  it("AC48 small-grid puzzles are solvable by singles", () => {
+    const bad: string[] = [];
+    for (const p of smallBank) {
+      const g = grade({ givens: p.givens as GivenString }, SHAPES[p.level as Level]);
+      const ok =
+        g.kind === "graded" &&
+        g.level === p.level &&
+        g.techniques.every((t) => t === "naked-single" || t === "hidden-single") &&
+        g.techniques.join() === p.techniques.join();
+      if (!ok) bad.push(p.id);
+    }
+    expect(bad).toEqual([]);
   });
 
   it("negative: duplicate check fails on a duplicate entry", () => {

@@ -4,25 +4,26 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { countSolutions } from "../src/search";
 import { grade } from "../src/logic";
-import type { Digit, Grid, GivenString, Level, Puzzle, PuzzleId } from "../src/types";
-import { givensFromGrid } from "../src/types";
+import { ALL_LEVELS, LEVEL_LETTER } from "../src/bank";
+import type { Digit, Grid, GivenString, Level, Puzzle, PuzzleId, Shape } from "../src/types";
+import { DEFAULT_SHAPE, SHAPES, givensFromGrid } from "../src/types";
 
 export const SEED = 20270101;
-export const PER_LEVEL = 1000;
-// r1: still 9×9 only; r2 parametrizes this by Shape and reuses the bank.ts constants.
-type Level9 = Exclude<Level, "tiny" | "small">;
-export const LETTER: Record<Level, string> = {
-  tiny: "T",
-  small: "S",
-  beginner: "B",
-  easy: "E",
-  medium: "M",
-  hard: "H",
-  expert: "X",
+/** Bank size per level: 1,000 per 9×9 level, 500 Tiny, 1,000 Small. */
+export const PER_LEVEL: Readonly<Record<Level, number>> = {
+  tiny: 500,
+  small: 1000,
+  beginner: 1000,
+  easy: 1000,
+  medium: 1000,
+  hard: 1000,
+  expert: 1000,
 };
-export const LEVELS: readonly Level9[] = ["beginner", "easy", "medium", "hard", "expert"];
 // Target given counts used to steer each level (removal stops at the target or when uniqueness blocks it).
-const TARGETS: Record<Level9, readonly number[]> = {
+// Tiny and Small targets stay inside their bands (8–10 of 16, 18–22 of 36).
+const TARGETS: Record<Level, readonly number[]> = {
+  tiny: [8, 9, 10],
+  small: [18, 19, 20, 21, 22],
   beginner: [46, 45, 44, 43, 42, 41, 40],
   easy: [39, 38, 36, 34, 32, 30],
   medium: [32, 30, 28, 27, 26],
@@ -51,22 +52,24 @@ function shuffle<T>(arr: T[], rng: () => number): T[] {
 }
 
 /** Seeded random solved grid via randomized backtracking. */
-export function randomSolvedGrid(rng: () => number): (Digit | null)[] {
-  const g: number[] = new Array(81).fill(0);
+export function randomSolvedGrid(rng: () => number, shape: Shape = DEFAULT_SHAPE): (Digit | null)[] {
+  const { size, boxRows, boxCols } = shape;
+  const g: number[] = new Array(size * size).fill(0);
+  const digits = Array.from({ length: size }, (_, k) => k + 1);
   const ok = (i: number, d: number) => {
-    const r = Math.floor(i / 9);
-    const c = i % 9;
-    for (let k = 0; k < 9; k++) {
-      if (g[r * 9 + k] === d || g[k * 9 + c] === d) return false;
+    const r = Math.floor(i / size);
+    const c = i % size;
+    for (let k = 0; k < size; k++) {
+      if (g[r * size + k] === d || g[k * size + c] === d) return false;
     }
-    const br = r - (r % 3);
-    const bc = c - (c % 3);
-    for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) if (g[(br + y) * 9 + bc + x] === d) return false;
+    const br = r - (r % boxRows);
+    const bc = c - (c % boxCols);
+    for (let y = 0; y < boxRows; y++) for (let x = 0; x < boxCols; x++) if (g[(br + y) * size + bc + x] === d) return false;
     return true;
   };
   const fill = (i: number): boolean => {
-    if (i === 81) return true;
-    for (const d of shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9], rng)) {
+    if (i === size * size) return true;
+    for (const d of shuffle(digits.slice(), rng)) {
       if (!ok(i, d)) continue;
       g[i] = d;
       if (fill(i + 1)) return true;
@@ -79,63 +82,78 @@ export function randomSolvedGrid(rng: () => number): (Digit | null)[] {
 }
 
 /** Remove cells in seeded random order, keeping a removal only if the solution stays unique. */
-export function carve(solved: (Digit | null)[], target: number, rng: () => number): (Digit | null)[] {
+export function carve(
+  solved: (Digit | null)[],
+  target: number,
+  rng: () => number,
+  shape: Shape = DEFAULT_SHAPE,
+): (Digit | null)[] {
   const grid = solved.slice();
-  let givens = 81;
-  for (const i of shuffle(Array.from({ length: 81 }, (_, k) => k), rng)) {
+  const n = shape.size * shape.size;
+  let givens = n;
+  for (const i of shuffle(Array.from({ length: n }, (_, k) => k), rng)) {
     if (givens <= target) break;
     const keep = grid[i]!;
     grid[i] = null;
-    if (countSolutions(grid as unknown as Grid) === 1) givens--;
+    if (countSolutions(grid as unknown as Grid, shape) === 1) givens--;
     else grid[i] = keep;
   }
   return grid;
 }
 
 /**
- * Append-only: every puzzle in `existing` is kept untouched (id, level, givens, techniques).
- * New puzzles get the next unused index per letter; an id is never reassigned, removed or reused.
+ * Append-only: every puzzle in `existing` is kept untouched (id, level, givens, techniques) and stays first,
+ * in its original order. New puzzles get the next unused index per letter; an id is never reassigned,
+ * removed or reused. A puzzle is accepted only if grade() accepts it for its shape (unique solution,
+ * given count in band, singles only for Tiny and Small).
  */
-export function generateBank(seed = SEED, perLevel = PER_LEVEL, log = false, existing: readonly Puzzle[] = []): Puzzle[] {
+export function generateBank(
+  seed = SEED,
+  perLevel: Readonly<Record<Level, number>> = PER_LEVEL,
+  log = false,
+  existing: readonly Puzzle[] = [],
+): Puzzle[] {
   const rng = makeRng(seed);
-  const buckets = new Map<Level, Puzzle[]>(LEVELS.map((l) => [l, existing.filter((p) => p.level === l)]));
+  const buckets = new Map<Level, Puzzle[]>(ALL_LEVELS.map((l) => [l, existing.filter((p) => p.level === l)]));
   const next = new Map<Level, number>(
-    LEVELS.map((l) => [l, Math.max(0, ...buckets.get(l)!.map((p) => Number(p.id.slice(2))))]),
+    ALL_LEVELS.map((l) => [l, Math.max(0, ...buckets.get(l)!.map((p) => Number(p.id.slice(2))))]),
   );
   const seen = new Set<string>(existing.map((p) => p.givens));
+  const added: Puzzle[] = [];
   let attempts = 0;
-  const needed = () => LEVELS.filter((l) => buckets.get(l)!.length < perLevel);
+  const needed = () => ALL_LEVELS.filter((l) => buckets.get(l)!.length < perLevel[l]);
   for (let todo = needed(); todo.length > 0; todo = needed()) {
     attempts++;
     // Steer toward a level that still needs puzzles.
     const want = todo[Math.floor(rng() * todo.length)]!;
+    const shape = SHAPES[want];
     const targets = TARGETS[want];
     const target = targets[Math.floor(rng() * targets.length)]!;
-    const givens = givensFromGrid(carve(randomSolvedGrid(rng), target, rng) as unknown as Grid);
+    const givens = givensFromGrid(carve(randomSolvedGrid(rng, shape), target, rng, shape) as unknown as Grid);
     if (seen.has(givens)) continue;
-    const g = grade({ givens });
+    const g = grade({ givens }, shape);
     if (g.kind !== "graded") continue;
     const bucket = buckets.get(g.level)!;
-    if (bucket.length >= perLevel) continue;
+    if (bucket.length >= perLevel[g.level]) continue;
     seen.add(givens);
     const n = next.get(g.level)! + 1;
     next.set(g.level, n);
-    const id = `${LETTER[g.level]}-${String(n).padStart(4, "0")}` as PuzzleId;
-    bucket.push({ id, level: g.level, givens: givens as GivenString, techniques: g.techniques });
+    const id = `${LEVEL_LETTER[g.level]}-${String(n).padStart(4, "0")}` as PuzzleId;
+    const puzzle = { id, level: g.level, givens: givens as GivenString, techniques: g.techniques };
+    bucket.push(puzzle);
+    added.push(puzzle);
     if (log && attempts % 500 === 0) {
-      console.error(`attempts=${attempts} ` + LEVELS.map((l) => `${l}=${buckets.get(l)!.length}`).join(" "));
+      console.error(`attempts=${attempts} ` + ALL_LEVELS.map((l) => `${l}=${buckets.get(l)!.length}`).join(" "));
     }
   }
-  return LEVELS.flatMap((l) => buckets.get(l)!);
+  return [...existing, ...added];
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  // Optional argv[2]: new per-level total (>= existing count). Without it an existing bank is left as is.
-  const perLevel = process.argv[2] ? Number(process.argv[2]) : PER_LEVEL;
   const out = fileURLToPath(new URL("../src/puzzles.json", import.meta.url));
   const snapPath = fileURLToPath(new URL("../puzzles/bank.snapshot.json", import.meta.url));
   const existing: Puzzle[] = existsSync(out) ? JSON.parse(readFileSync(out, "utf8")) : [];
-  const bank = generateBank(SEED, perLevel, true, existing);
+  const bank = generateBank(SEED, PER_LEVEL, true, existing);
   writeFileSync(out, JSON.stringify(bank) + "\n");
   // The snapshot only ever grows: keep every existing entry, add the new ones.
   const snap: Record<string, { level: string; givens: string }> = existsSync(snapPath)
