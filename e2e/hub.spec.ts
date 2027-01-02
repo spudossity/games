@@ -42,3 +42,47 @@ test("AC13 desktop shows more columns", async ({ page }) => {
   await openHub(page);
   expect(await columns(page)).toBeGreaterThan(2);
 });
+
+test.describe("sudoku hub tile (real catalog)", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("AC1 sudoku tile shows only the icon and the title", async ({ page }) => {
+    await page.goto("/games/");
+    const tile = page.locator('a.tile[data-game-id="sudoku"]');
+    await expect(tile).toHaveCount(1);
+    await expect(tile).toHaveText("Sudoku");
+    await expect(tile.locator("img.tile-icon")).toHaveCount(1);
+    await expect(tile.locator("*")).toHaveCount(2);
+  });
+
+  test("AC2 tile opens /games/sudoku/ by click and by keyboard Enter", async ({ page }) => {
+    await page.goto("/games/");
+    const tile = page.locator('a.tile[data-game-id="sudoku"]');
+    await expect(tile).toHaveAttribute("href", "/games/sudoku/");
+    await tile.focus();
+    await expect(tile).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/games\/sudoku\/$/);
+    await page.goto("/games/");
+    await tile.click();
+    await expect(page).toHaveURL(/\/games\/sudoku\/$/);
+  });
+
+  test("AC4 hub renders from the service worker cache offline", async ({ page, context }) => {
+    await page.goto("/games/");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect(page.locator("#offline-status")).toHaveText("Ready for offline use");
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await context.setOffline(true);
+    await page.goto("/games/");
+    await expect(page.locator('a.tile[data-game-id="sudoku"]')).toHaveText("Sudoku");
+  });
+
+  test("AC5 iPhone 14 width: tile fits, no horizontal overflow", async ({ page }) => {
+    await page.goto("/games/");
+    const box = (await page.locator('a.tile[data-game-id="sudoku"]').boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+});

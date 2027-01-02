@@ -4,7 +4,6 @@
     "name": "Sudoku",
     "path": "/games/sudoku/",
     "icon": "/games/sudoku/icon.svg",
-    "description": "Classic number puzzle with logical hints.",
-    "levels": ["Tiny 4×4", "Small 6×6", "Beginner", "Easy", "Medium", "Hard", "Expert"]
+    "description": "Classic number puzzle with logical hints."
   }
 ]
