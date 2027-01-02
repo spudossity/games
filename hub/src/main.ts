@@ -8,7 +8,7 @@ async function boot(): Promise<void> {
   const res = await fetch(`${import.meta.env.BASE_URL}games.json`);
   if (!res.ok) throw new Error(`games.json: HTTP ${res.status}`);
   const entries = parseCatalog(await res.json());
-  renderTiles(root, entries);
+  renderTiles(root, entries, localStorage);
   purgeRemovedGames(localStorage, entries);
 }
 
