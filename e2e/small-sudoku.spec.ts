@@ -30,17 +30,17 @@ async function solveWithPad(page: Page, id: string) {
   }
 }
 
-test("AC53 hub and picker order and offline play by small-grid id", async ({ page, context }) => {
+test("AC3 picker order with solved counts, and offline play by small-grid id", async ({ page, context }) => {
   test.setTimeout(120_000);
   await page.goto("/games/");
   await page.evaluate(() => navigator.serviceWorker.ready);
   await expect(page.locator("#offline-status")).toHaveText("Ready for offline use");
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-  await expect(page.locator('.tile[data-game-id="sudoku"] .tile-levels li')).toHaveText(ORDER);
 
   await context.setOffline(true);
   await page.goto("/games/sudoku/");
   await expect(page.locator(".level .level-name")).toHaveText(ORDER);
+  await expect(page.locator(".level .level-count")).toHaveText(ORDER.map(() => /^\d+ \/ \d+$/));
   await expect(page.locator(".level")).toHaveCount(7);
 
   for (const s of SMALL) {

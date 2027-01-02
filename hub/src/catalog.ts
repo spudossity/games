@@ -7,8 +7,6 @@ export interface CatalogEntry {
   readonly icon: string;
   readonly description: string;
   readonly minAge?: number;
-  /** Optional level labels shown on the tile, in display order. */
-  readonly levels?: readonly string[];
 }
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*$/;
@@ -43,13 +41,6 @@ function parseEntry(raw: unknown, index: number): CatalogEntry {
   if (minAge !== undefined && (typeof minAge !== "number" || !Number.isInteger(minAge) || minAge < 0)) {
     throw new Error(`${where} (${id}): minAge must be a non-negative integer`);
   }
-  const levels = e["levels"];
-  if (
-    levels !== undefined &&
-    (!Array.isArray(levels) || levels.length === 0 || levels.some((l) => typeof l !== "string" || l === ""))
-  ) {
-    throw new Error(`${where} (${id}): levels must be a non-empty array of non-empty strings`);
-  }
   return {
     id,
     name: e["name"] as string,
@@ -57,7 +48,6 @@ function parseEntry(raw: unknown, index: number): CatalogEntry {
     icon,
     description: e["description"] as string,
     ...(minAge === undefined ? {} : { minAge }),
-    ...(levels === undefined ? {} : { levels: levels as string[] }),
   };
 }
 

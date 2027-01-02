@@ -25,17 +25,6 @@ export function renderTiles(root: HTMLElement, entries: readonly CatalogEntry[])
     name.className = "tile-name";
     name.textContent = entry.name;
     a.append(img, name);
-    if (entry.levels !== undefined) {
-      const ul = document.createElement("ul");
-      ul.className = "tile-levels";
-      ul.setAttribute("aria-label", "Levels");
-      for (const label of entry.levels) {
-        const li = document.createElement("li");
-        li.textContent = label;
-        ul.append(li);
-      }
-      a.append(ul);
-    }
     root.append(a);
   }
 }
