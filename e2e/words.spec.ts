@@ -313,6 +313,8 @@ async function layout(type: BrowserType, width: number, testInfo: { annotations:
     const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     await guess(page, wrongs(W1, 1)[0]!);
     expect(await noOverflow()).toBe(true);
+    // Bounding rects include transforms, so measure only once the flip reveal has settled.
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
     const tiles = await page.locator("#grid .tile").evaluateAll((ts) =>
       ts.map((t) => {
         const r = t.getBoundingClientRect();
